@@ -1,0 +1,5 @@
+"Name", "ShortName", "ModeAndPID", "Equation", "Min Value", "Max Value", "Units", "Header", "startDiagnostic", "stopDiagnostic", "scale","minimumRefreshDelayMillis"
+"Front Left","LF","0x222813","((A*256)+B+22)*0.145/3",0,60,"psi","726","","",1,0
+"Front Right","RF","0x222814","((A*256)+B+22)*0.145/3",0,60,"psi","726","","",1,0
+"Rear Right","RR","0x222815","((A*256)+B+22)*0.145/3",0,60,"psi","726","","",1,0
+"Rear Left","LR","0x222816","((A*256)+B+22)*0.145/3",0,60,"psi","726","","",1,0

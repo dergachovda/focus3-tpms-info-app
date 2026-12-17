@@ -1,0 +1,9 @@
+Focus 3 TPMS reads and displays real-time per-wheel tire pressure (Front Left, Front Right, Rear Right, Rear Left) from a Ford Focus 3 Body Control Module (BCM) using an ELM327-compatible Bluetooth OBD-II adapter (such as Vgate vLinker FD+).
+
+Features:
+* Zero-config Ford Focus 3 TPMS reading (OBD header 726, UDS Mode 22 PIDs 222813-222816)
+* Clear 4-wheel visual dashboard for both portrait phones and landscape Android car head units
+* BAR and PSI unit support with customizable low/high pressure alerts
+* Built-in mock simulator mode for testing without an adapter
+* Raw OBD-II debug log for troubleshooting
+* 100% Free and Open Source, completely offline, with no trackers or proprietary dependencies
