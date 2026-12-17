@@ -1,1 +1,6 @@
-* Initial project scaffold for Focus 3 TPMS.
+* First beta release (v0.1.0-beta.1) of Focus 3 TPMS.
+* Ford Focus 3 IPC-inspired minimalist dashboard with top-down car graphic and per-wheel pressure readouts.
+* Verified Ford Focus 3 BCM (header 726) UDS Mode 22 TPMS polling (PIDs 222813-222816).
+* Bluetooth Classic (SPP/RFCOMM) transport for ELM327 / Vgate vLinker FD+ adapters.
+* Built-in offline Mock simulator with Normal, Low Pressure, and Sleeping Sensor scenarios.
+* Configurable units (BAR / PSI / kPa), pressure alert thresholds, polling interval, and raw OBD-II debug log.

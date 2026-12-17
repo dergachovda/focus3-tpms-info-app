@@ -3,7 +3,7 @@
 **Repository:** `focus3-tpms-info-app`
 **Origin:** Transferred from `personal-llm-assistant` (`IPD-0025`, `wiki/ford-focus-3-tpms-display.md`)
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** Step 4 implemented (Compose UI) — ready for Android Studio build/test & Step 5 (in-car validation)
+**Status:** `v0.1.0-beta.1` ready — awaiting Step 5 (in-car validation on Ford Focus 3)
 
 ---
 
