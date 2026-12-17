@@ -3,7 +3,7 @@
 **Repository:** `focus3-tpms-info-app`
 **Origin:** Transferred from `personal-llm-assistant` (`IPD-0025`, `wiki/ford-focus-3-tpms-display.md`)
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** Step 3 implemented (OBD-II engine & Mock simulator) — ready for Step 4 (Compose UI)
+**Status:** Step 4 implemented (Compose UI) — ready for Android Studio build/test & Step 5 (in-car validation)
 
 ---
 
@@ -120,8 +120,8 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 - [x] **Step 3 — Build OBD-II Engine & Mock Simulator**
   - Implemented `domain` models (`TpmsModels.kt`), `ObdTransport`, `MockObdTransport`, `BluetoothClassicTransport`, `UdsResponseParser`, `Elm327Client`, and unit tests (`Focus3TpmsConfigTest`, `UdsResponseParserTest`, `Elm327ClientTest`).
   - Kept `domain`, `transport`, and `obd` decoupled from phone UI for future `:core-obd` extraction.
-- [ ] **Step 4 — Build Compose UI**
-  - 4-wheel TPMS dashboard (portrait + landscape), Bluetooth device picker, permissions handling (`BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` on Android 12+ and legacy BT on older Android), settings, and raw OBD log viewer.
+- [x] **Step 4 — Build Compose UI**
+  - Implemented `TpmsUiState`, `TpmsViewModel`, adaptive portrait/landscape `CarTpmsDashboard` (4-wheel cards + top-down Focus 3 Canvas silhouette), `AdapterScreen` (paired Bluetooth devices, Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` permission handling, offline Mock scenarios), `SettingsScreen`, `ObdLogScreen`, `Focus3TpmsApp` (`NavigationBar` portrait / `NavigationRail` landscape), and `TpmsViewModelTest`.
 - [ ] **Step 5 — In-Car Validation**
   - Test on real Ford Focus 3 + OBD-II adapter; compare readings side-by-side with Torque Pro.
   - Harden edge cases (ignition off, sleeping TPMS sensors before rolling, reconnect on drop).

@@ -1,0 +1,217 @@
+package io.github.dergachovda.focus3tpms.ui
+
+import android.bluetooth.BluetoothDevice
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
+import io.github.dergachovda.focus3tpms.domain.PressureThresholds
+import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.obd.Elm327Client
+import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
+import io.github.dergachovda.focus3tpms.transport.BluetoothClassicTransport
+import io.github.dergachovda.focus3tpms.transport.MockObdTransport
+import io.github.dergachovda.focus3tpms.transport.ObdTransport
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class TpmsViewModel(
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(TpmsUiState())
+    val uiState: StateFlow<TpmsUiState> = _uiState.asStateFlow()
+
+    private var activeTransport: ObdTransport? = null
+    private var pollingJob: Job? = null
+
+    fun selectTab(tab: AppTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun setUnit(unit: PressureUnit) {
+        _uiState.update { it.copy(settings = it.settings.copy(unit = unit)) }
+    }
+
+    fun setPollingInterval(intervalMillis: Long) {
+        val clamped = intervalMillis.coerceIn(500L, 15_000L)
+        _uiState.update { it.copy(settings = it.settings.copy(pollingIntervalMillis = clamped)) }
+    }
+
+    fun updateThresholds(lowBar: Double, warningLowBar: Double, highBar: Double) {
+        val valid = runCatching {
+            PressureThresholds(lowBar = lowBar, warningLowBar = warningLowBar, highBar = highBar)
+        }.getOrNull() ?: return
+        _uiState.update { it.copy(settings = it.settings.copy(thresholds = valid)) }
+    }
+
+    fun updateObdConfig(header: String, protocolCommand: String) {
+        val cleanHeader = header.trim().uppercase().ifEmpty { "726" }
+        val cleanProtocol = protocolCommand.trim().uppercase().ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    obdHeader = cleanHeader,
+                    protocolCommand = cleanProtocol,
+                ),
+            )
+        }
+    }
+
+    fun setMockScenario(scenario: MockScenario) {
+        val wasMockConnected = _uiState.value.isMockMode &&
+            _uiState.value.connectionStatus == ConnectionStatus.CONNECTED
+        _uiState.update { it.copy(mockScenario = scenario) }
+        if (wasMockConnected) {
+            connectMock(scenario)
+        }
+    }
+
+    fun connectMock(scenario: MockScenario = _uiState.value.mockScenario) {
+        val pressures = when (scenario) {
+            MockScenario.NORMAL -> MockObdTransport.DEFAULT_PRESSURES_BAR
+            MockScenario.LOW_REAR_RIGHT -> mapOf(
+                Wheel.FRONT_LEFT to 2.22,
+                Wheel.FRONT_RIGHT to 2.20,
+                Wheel.REAR_RIGHT to 1.75,
+                Wheel.REAR_LEFT to 2.02,
+            )
+            MockScenario.SLEEPING_SENSOR -> mapOf(
+                Wheel.FRONT_LEFT to 2.20,
+                Wheel.FRONT_RIGHT to null,
+                Wheel.REAR_RIGHT to 2.16,
+                Wheel.REAR_LEFT to 2.18,
+            )
+        }
+        val transport = MockObdTransport(
+            wheelPressuresBar = pressures,
+            responseDelayMillis = 40L,
+            enableDrift = true,
+        )
+        _uiState.update { it.copy(mockScenario = scenario) }
+        startSession(transport = transport, isMock = true)
+    }
+
+    fun connectBluetoothDevice(device: BluetoothDevice, displayName: String) {
+        val transport = BluetoothClassicTransport(
+            device = device,
+            deviceDisplayName = displayName,
+        )
+        startSession(transport = transport, isMock = false)
+    }
+
+    fun startSession(transport: ObdTransport, isMock: Boolean) {
+        pollingJob?.cancel()
+        pollingJob = viewModelScope.launch(ioDispatcher) {
+            runCatching { activeTransport?.disconnect() }
+            activeTransport = transport
+
+            _uiState.update {
+                it.copy(
+                    connectionStatus = ConnectionStatus.CONNECTING,
+                    activeAdapterName = transport.name,
+                    isMockMode = isMock,
+                    statusMessage = "Connecting to ${transport.name}...",
+                )
+            }
+
+            try {
+                transport.connect()
+                val settings = _uiState.value.settings
+                val client = Elm327Client(
+                    transport = transport,
+                    obdHeader = settings.obdHeader,
+                    protocolCommand = settings.protocolCommand,
+                    clock = clock,
+                    onLog = ::appendLog,
+                )
+                val adapterBanner = client.initialize()
+                _uiState.update {
+                    it.copy(
+                        connectionStatus = ConnectionStatus.CONNECTED,
+                        statusMessage = "Connected • $adapterBanner",
+                        activeTab = AppTab.DASHBOARD,
+                    )
+                }
+
+                while (isActive) {
+                    val snapshot = client.readAllWheels()
+                    _uiState.update { it.copy(snapshot = snapshot) }
+                    delay(_uiState.value.settings.pollingIntervalMillis)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                appendLog(
+                    ObdLogEntry(
+                        timestampMillis = clock(),
+                        direction = ObdLogEntry.Direction.ERROR,
+                        payload = e.message ?: "Connection error",
+                    ),
+                )
+                _uiState.update {
+                    it.copy(
+                        connectionStatus = ConnectionStatus.ERROR,
+                        statusMessage = e.message ?: "Connection failed",
+                    )
+                }
+                runCatching { transport.disconnect() }
+            }
+        }
+    }
+
+    fun disconnect() {
+        pollingJob?.cancel()
+        pollingJob = null
+        val transportToClose = activeTransport
+        activeTransport = null
+
+        viewModelScope.launch(ioDispatcher) {
+            runCatching { transportToClose?.disconnect() }
+        }
+        appendLog(
+            ObdLogEntry(
+                timestampMillis = clock(),
+                direction = ObdLogEntry.Direction.INFO,
+                payload = "Disconnected",
+            ),
+        )
+        _uiState.update {
+            it.copy(
+                connectionStatus = ConnectionStatus.DISCONNECTED,
+                activeAdapterName = null,
+                isMockMode = false,
+                statusMessage = "Disconnected",
+            )
+        }
+    }
+
+    fun clearLogs() {
+        _uiState.update { it.copy(logs = emptyList()) }
+    }
+
+    private fun appendLog(entry: ObdLogEntry) {
+        _uiState.update { state ->
+            val updated = (state.logs + entry).takeLast(MAX_LOG_ENTRIES)
+            state.copy(logs = updated)
+        }
+    }
+
+    override fun onCleared() {
+        pollingJob?.cancel()
+        super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_LOG_ENTRIES = 200
+    }
+}
