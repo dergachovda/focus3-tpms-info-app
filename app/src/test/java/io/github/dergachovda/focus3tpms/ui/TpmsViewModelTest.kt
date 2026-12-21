@@ -1,6 +1,10 @@
 package io.github.dergachovda.focus3tpms.ui
 
+import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
+import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.obd.Elm327Client
+import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
 import kotlinx.coroutines.Dispatchers
@@ -50,24 +54,102 @@ class TpmsViewModelTest {
             enableDrift = false,
         )
 
-        viewModel.startSession(transport = mockTransport, isMock = true)
-        runCurrent()
+        try {
+            viewModel.startSession(transport = mockTransport, isMock = true)
+            runCurrent()
 
-        val connectedState = viewModel.uiState.value
-        assertEquals(ConnectionStatus.CONNECTED, connectedState.connectionStatus)
-        assertTrue(connectedState.isMockMode)
-        assertEquals(2.20, connectedState.snapshot[Wheel.FRONT_LEFT]?.pressureBar ?: 0.0, 0.01)
-        assertEquals(2.15, connectedState.snapshot[Wheel.REAR_RIGHT]?.pressureBar ?: 0.0, 0.01)
-        assertTrue(connectedState.logs.isNotEmpty())
+            val connectedState = viewModel.uiState.value
+            assertEquals(ConnectionStatus.CONNECTED, connectedState.connectionStatus)
+            assertTrue(connectedState.isMockMode)
+            assertEquals(2.20, connectedState.snapshot[Wheel.FRONT_LEFT]?.pressureBar ?: 0.0, 0.01)
+            assertEquals(2.15, connectedState.snapshot[Wheel.REAR_RIGHT]?.pressureBar ?: 0.0, 0.01)
+            assertTrue(connectedState.logs.isNotEmpty())
 
-        viewModel.setUnit(PressureUnit.PSI)
-        assertEquals(PressureUnit.PSI, viewModel.uiState.value.settings.unit)
-
-        viewModel.disconnect()
-        advanceTimeBy(100L)
-        runCurrent()
+            viewModel.setUnit(PressureUnit.PSI)
+            assertEquals(PressureUnit.PSI, viewModel.uiState.value.settings.unit)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
 
         assertEquals(ConnectionStatus.DISCONNECTED, viewModel.uiState.value.connectionStatus)
         assertFalse(viewModel.uiState.value.isMockMode)
+    }
+
+    @Test
+    fun `settings load from repository, persist mutations, and resetDefaults restores defaults`() = runTest(testDispatcher) {
+        val initial = TpmsSettings(
+            unit = PressureUnit.PSI,
+            thresholds = PressureThresholds(lowBar = 1.8, warningLowBar = 2.0, highBar = 2.9),
+            pollingIntervalMillis = 3_000L,
+            obdHeader = "7E0",
+            protocolCommand = "ATSP6",
+        )
+        val repository = InMemorySettingsRepository(initial)
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            settingsRepository = repository,
+        )
+
+        assertEquals(initial, viewModel.uiState.value.settings)
+
+        viewModel.setUnit(PressureUnit.KPA)
+        viewModel.setPollingInterval(5_000L)
+        viewModel.updateThresholds(lowBar = 1.7, warningLowBar = 2.05, highBar = 3.0)
+        viewModel.updateObdConfig(" 726 ", " atsp0 ")
+
+        val saved = repository.load()
+        assertEquals(PressureUnit.KPA, saved.unit)
+        assertEquals(5_000L, saved.pollingIntervalMillis)
+        assertEquals(1.7, saved.thresholds.lowBar, 0.0001)
+        assertEquals(2.05, saved.thresholds.warningLowBar, 0.0001)
+        assertEquals(3.0, saved.thresholds.highBar, 0.0001)
+        assertEquals("726", saved.obdHeader)
+        assertEquals("ATSP0", saved.protocolCommand)
+
+        // Invalid thresholds must be ignored
+        viewModel.updateThresholds(lowBar = 2.5, warningLowBar = 2.0, highBar = 2.8)
+        assertEquals(1.7, repository.load().thresholds.lowBar, 0.0001)
+
+        viewModel.resetDefaults()
+        val defaults = TpmsSettings(
+            unit = PressureUnit.BAR,
+            thresholds = PressureThresholds(),
+            pollingIntervalMillis = 2_000L,
+            obdHeader = Focus3TpmsConfig.OBD_HEADER,
+            protocolCommand = Elm327Client.DEFAULT_PROTOCOL_COMMAND,
+        )
+        assertEquals(defaults, viewModel.uiState.value.settings)
+        assertEquals(defaults, repository.load())
+    }
+
+    @Test
+    fun `saveObdConfigAndReconnect updates settings and reconnects active mock session`() = runTest(testDispatcher) {
+        val repository = InMemorySettingsRepository()
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+            settingsRepository = repository,
+        )
+
+        try {
+            viewModel.connectMock(MockScenario.NORMAL)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+
+            viewModel.saveObdConfigAndReconnect(header = "726", protocolCommand = "ATSP6")
+            advanceTimeBy(1_000L)
+            runCurrent()
+
+            assertEquals("ATSP6", repository.load().protocolCommand)
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+            assertTrue(viewModel.uiState.value.isMockMode)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
     }
 }

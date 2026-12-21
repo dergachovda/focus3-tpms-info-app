@@ -1,0 +1,104 @@
+package io.github.dergachovda.focus3tpms.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.dergachovda.focus3tpms.domain.PressureThresholds
+import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.obd.Elm327Client
+import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
+import io.github.dergachovda.focus3tpms.ui.TpmsSettings
+
+interface SettingsRepository {
+    fun load(): TpmsSettings
+    fun save(settings: TpmsSettings)
+}
+
+class InMemorySettingsRepository(
+    initialSettings: TpmsSettings = TpmsSettings(),
+) : SettingsRepository {
+    private var stored: TpmsSettings = initialSettings
+
+    override fun load(): TpmsSettings = stored
+
+    override fun save(settings: TpmsSettings) {
+        stored = settings
+    }
+}
+
+class SharedPreferencesSettingsRepository(
+    context: Context,
+) : SettingsRepository {
+
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
+        PREFS_NAME,
+        Context.MODE_PRIVATE,
+    )
+
+    override fun load(): TpmsSettings {
+        val defaults = TpmsSettings()
+        val unitName = prefs.getString(KEY_UNIT, defaults.unit.name)
+        val unit = PressureUnit.entries.firstOrNull { it.name == unitName } ?: defaults.unit
+
+        val pollingIntervalMillis = prefs
+            .getLong(KEY_POLLING_INTERVAL_MS, defaults.pollingIntervalMillis)
+            .coerceIn(MIN_POLLING_INTERVAL_MS, MAX_POLLING_INTERVAL_MS)
+
+        val thresholds = loadThresholds(defaults.thresholds)
+
+        val obdHeader = prefs.getString(KEY_OBD_HEADER, defaults.obdHeader)
+            ?.trim()
+            ?.uppercase()
+            ?.ifEmpty { Focus3TpmsConfig.OBD_HEADER }
+            ?: defaults.obdHeader
+
+        val protocolCommand = prefs.getString(KEY_PROTOCOL_COMMAND, defaults.protocolCommand)
+            ?.trim()
+            ?.uppercase()
+            ?.ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
+            ?: defaults.protocolCommand
+
+        return TpmsSettings(
+            unit = unit,
+            thresholds = thresholds,
+            pollingIntervalMillis = pollingIntervalMillis,
+            obdHeader = obdHeader,
+            protocolCommand = protocolCommand,
+        )
+    }
+
+    override fun save(settings: TpmsSettings) {
+        prefs.edit()
+            .putString(KEY_UNIT, settings.unit.name)
+            .putLong(KEY_POLLING_INTERVAL_MS, settings.pollingIntervalMillis)
+            .putString(KEY_THRESHOLD_LOW_BAR, settings.thresholds.lowBar.toString())
+            .putString(KEY_THRESHOLD_WARN_LOW_BAR, settings.thresholds.warningLowBar.toString())
+            .putString(KEY_THRESHOLD_HIGH_BAR, settings.thresholds.highBar.toString())
+            .putString(KEY_OBD_HEADER, settings.obdHeader)
+            .putString(KEY_PROTOCOL_COMMAND, settings.protocolCommand)
+            .apply()
+    }
+
+    private fun loadThresholds(defaults: PressureThresholds): PressureThresholds {
+        val low = prefs.getString(KEY_THRESHOLD_LOW_BAR, null)?.toDoubleOrNull() ?: defaults.lowBar
+        val warn = prefs.getString(KEY_THRESHOLD_WARN_LOW_BAR, null)?.toDoubleOrNull() ?: defaults.warningLowBar
+        val high = prefs.getString(KEY_THRESHOLD_HIGH_BAR, null)?.toDoubleOrNull() ?: defaults.highBar
+        return runCatching {
+            PressureThresholds(lowBar = low, warningLowBar = warn, highBar = high)
+        }.getOrDefault(defaults)
+    }
+
+    companion object {
+        const val PREFS_NAME = "focus3_tpms_settings"
+
+        private const val MIN_POLLING_INTERVAL_MS = 500L
+        private const val MAX_POLLING_INTERVAL_MS = 15_000L
+
+        private const val KEY_UNIT = "unit"
+        private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
+        private const val KEY_THRESHOLD_LOW_BAR = "threshold_low_bar"
+        private const val KEY_THRESHOLD_WARN_LOW_BAR = "threshold_warn_low_bar"
+        private const val KEY_THRESHOLD_HIGH_BAR = "threshold_high_bar"
+        private const val KEY_OBD_HEADER = "obd_header"
+        private const val KEY_PROTOCOL_COMMAND = "protocol_command"
+    }
+}

@@ -3,6 +3,8 @@ package io.github.dergachovda.focus3tpms.ui
 import android.bluetooth.BluetoothDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
+import io.github.dergachovda.focus3tpms.data.SettingsRepository
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
@@ -26,44 +28,79 @@ import kotlinx.coroutines.launch
 class TpmsViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val settingsRepository: SettingsRepository = InMemorySettingsRepository(),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TpmsUiState())
+    private val _uiState = MutableStateFlow(
+        TpmsUiState(settings = settingsRepository.load()),
+    )
     val uiState: StateFlow<TpmsUiState> = _uiState.asStateFlow()
 
     private var activeTransport: ObdTransport? = null
+    private var lastBluetoothDevice: Pair<BluetoothDevice, String>? = null
     private var pollingJob: Job? = null
+
+    private inline fun updateSettings(transform: (TpmsSettings) -> TpmsSettings) {
+        var updatedSettings: TpmsSettings? = null
+        _uiState.update { state ->
+            val next = transform(state.settings)
+            updatedSettings = next
+            state.copy(settings = next)
+        }
+        updatedSettings?.let(settingsRepository::save)
+    }
 
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(activeTab = tab) }
     }
 
     fun setUnit(unit: PressureUnit) {
-        _uiState.update { it.copy(settings = it.settings.copy(unit = unit)) }
+        updateSettings { it.copy(unit = unit) }
     }
 
     fun setPollingInterval(intervalMillis: Long) {
         val clamped = intervalMillis.coerceIn(500L, 15_000L)
-        _uiState.update { it.copy(settings = it.settings.copy(pollingIntervalMillis = clamped)) }
+        updateSettings { it.copy(pollingIntervalMillis = clamped) }
     }
 
     fun updateThresholds(lowBar: Double, warningLowBar: Double, highBar: Double) {
         val valid = runCatching {
             PressureThresholds(lowBar = lowBar, warningLowBar = warningLowBar, highBar = highBar)
         }.getOrNull() ?: return
-        _uiState.update { it.copy(settings = it.settings.copy(thresholds = valid)) }
+        updateSettings { it.copy(thresholds = valid) }
     }
 
     fun updateObdConfig(header: String, protocolCommand: String) {
         val cleanHeader = header.trim().uppercase().ifEmpty { "726" }
         val cleanProtocol = protocolCommand.trim().uppercase().ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
-        _uiState.update {
+        updateSettings {
             it.copy(
-                settings = it.settings.copy(
-                    obdHeader = cleanHeader,
-                    protocolCommand = cleanProtocol,
-                ),
+                obdHeader = cleanHeader,
+                protocolCommand = cleanProtocol,
             )
+        }
+    }
+
+    fun resetDefaults() {
+        updateSettings { TpmsSettings() }
+    }
+
+    fun saveObdConfigAndReconnect(header: String, protocolCommand: String) {
+        updateObdConfig(header, protocolCommand)
+        val state = _uiState.value
+        val isActiveSession = state.connectionStatus == ConnectionStatus.CONNECTED ||
+            state.connectionStatus == ConnectionStatus.CONNECTING
+        if (!isActiveSession) return
+
+        if (state.isMockMode) {
+            connectMock(state.mockScenario)
+        } else {
+            val btDevice = lastBluetoothDevice
+            val currentTransport = activeTransport
+            when {
+                btDevice != null -> connectBluetoothDevice(btDevice.first, btDevice.second)
+                currentTransport != null -> startSession(transport = currentTransport, isMock = false)
+            }
         }
     }
 
@@ -92,6 +129,7 @@ class TpmsViewModel(
                 Wheel.REAR_LEFT to 2.18,
             )
         }
+        lastBluetoothDevice = null
         val transport = MockObdTransport(
             wheelPressuresBar = pressures,
             responseDelayMillis = 40L,
@@ -102,6 +140,7 @@ class TpmsViewModel(
     }
 
     fun connectBluetoothDevice(device: BluetoothDevice, displayName: String) {
+        lastBluetoothDevice = device to displayName
         val transport = BluetoothClassicTransport(
             device = device,
             deviceDisplayName = displayName,
@@ -174,6 +213,7 @@ class TpmsViewModel(
         pollingJob = null
         val transportToClose = activeTransport
         activeTransport = null
+        lastBluetoothDevice = null
 
         viewModelScope.launch(ioDispatcher) {
             runCatching { transportToClose?.disconnect() }

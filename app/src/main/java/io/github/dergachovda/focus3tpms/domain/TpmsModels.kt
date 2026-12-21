@@ -5,7 +5,24 @@ import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 enum class PressureUnit(val label: String) {
     BAR("BAR"),
     PSI("PSI"),
-    KPA("kPa"),
+    KPA("kPa");
+
+    fun fromBar(bar: Double): Double = when (this) {
+        BAR -> bar
+        PSI -> bar * PSI_PER_BAR
+        KPA -> bar * KPA_PER_BAR
+    }
+
+    fun toBar(value: Double): Double = when (this) {
+        BAR -> value
+        PSI -> value / PSI_PER_BAR
+        KPA -> value / KPA_PER_BAR
+    }
+
+    companion object {
+        const val PSI_PER_BAR = 14.5
+        const val KPA_PER_BAR = 100.0
+    }
 }
 
 enum class PressureStatus {

@@ -26,13 +26,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.dergachovda.focus3tpms.data.SharedPreferencesSettingsRepository
 import io.github.dergachovda.focus3tpms.ui.components.CarTpmsDashboard
 import io.github.dergachovda.focus3tpms.ui.screens.AdapterScreen
 import io.github.dergachovda.focus3tpms.ui.screens.ObdLogScreen
@@ -42,7 +47,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Focus3TpmsApp(
-    viewModel: TpmsViewModel = viewModel(),
+    viewModel: TpmsViewModel = viewModel(factory = rememberTpmsViewModelFactory()),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -124,14 +129,32 @@ fun Focus3TpmsApp(
                     )
                     AppTab.SETTINGS -> SettingsScreen(
                         settings = state.settings,
+                        isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         onUnitSelected = viewModel::setUnit,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
                         onThresholdsSaved = viewModel::updateThresholds,
                         onObdConfigSaved = viewModel::updateObdConfig,
+                        onObdConfigSaveAndReconnect = viewModel::saveObdConfigAndReconnect,
+                        onResetDefaults = viewModel::resetDefaults,
                         modifier = Modifier.padding(innerPadding),
                     )
                     AppTab.DASHBOARD -> Unit
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberTpmsViewModelFactory(): ViewModelProvider.Factory {
+    val context = LocalContext.current.applicationContext
+    return remember(context) {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return TpmsViewModel(
+                    settingsRepository = SharedPreferencesSettingsRepository(context),
+                ) as T
             }
         }
     }
