@@ -62,6 +62,19 @@ class SharedPreferencesSettingsRepository(
             defaults.keepScreenOnWhenConnected,
         )
 
+        val lastAdapterAddress = prefs.getString(KEY_LAST_ADAPTER_ADDRESS, null)
+            ?.trim()
+            ?.ifEmpty { null }
+
+        val lastAdapterName = prefs.getString(KEY_LAST_ADAPTER_NAME, null)
+            ?.trim()
+            ?.ifEmpty { null }
+
+        val autoConnectLastAdapter = prefs.getBoolean(
+            KEY_AUTO_CONNECT_LAST_ADAPTER,
+            defaults.autoConnectLastAdapter,
+        )
+
         return TpmsSettings(
             unit = unit,
             thresholds = thresholds,
@@ -69,6 +82,9 @@ class SharedPreferencesSettingsRepository(
             obdHeader = obdHeader,
             protocolCommand = protocolCommand,
             keepScreenOnWhenConnected = keepScreenOnWhenConnected,
+            lastAdapterAddress = lastAdapterAddress,
+            lastAdapterName = lastAdapterName,
+            autoConnectLastAdapter = autoConnectLastAdapter,
         )
     }
 
@@ -82,6 +98,9 @@ class SharedPreferencesSettingsRepository(
             .putString(KEY_OBD_HEADER, settings.obdHeader)
             .putString(KEY_PROTOCOL_COMMAND, settings.protocolCommand)
             .putBoolean(KEY_KEEP_SCREEN_ON_WHEN_CONNECTED, settings.keepScreenOnWhenConnected)
+            .putString(KEY_LAST_ADAPTER_ADDRESS, settings.lastAdapterAddress)
+            .putString(KEY_LAST_ADAPTER_NAME, settings.lastAdapterName)
+            .putBoolean(KEY_AUTO_CONNECT_LAST_ADAPTER, settings.autoConnectLastAdapter)
             .apply()
     }
 
@@ -108,5 +127,8 @@ class SharedPreferencesSettingsRepository(
         private const val KEY_OBD_HEADER = "obd_header"
         private const val KEY_PROTOCOL_COMMAND = "protocol_command"
         private const val KEY_KEEP_SCREEN_ON_WHEN_CONNECTED = "keep_screen_on_when_connected"
+        private const val KEY_LAST_ADAPTER_ADDRESS = "last_adapter_address"
+        private const val KEY_LAST_ADAPTER_NAME = "last_adapter_name"
+        private const val KEY_AUTO_CONNECT_LAST_ADAPTER = "auto_connect_last_adapter"
     }
 }

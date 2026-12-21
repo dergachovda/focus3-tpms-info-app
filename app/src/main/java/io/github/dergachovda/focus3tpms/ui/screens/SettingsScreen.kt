@@ -146,6 +146,7 @@ fun SettingsScreen(
     onUnitSelected: (PressureUnit) -> Unit,
     onPollingIntervalSelected: (Long) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
+    onAutoConnectLastAdapterChanged: (Boolean) -> Unit = {},
     onThresholdsSaved: (lowBar: Double, warningLowBar: Double, highBar: Double) -> Unit,
     onObdConfigSaved: (header: String, protocol: String) -> Unit,
     onObdConfigSaveAndReconnect: (header: String, protocol: String) -> Unit = { header, protocol ->
@@ -266,6 +267,40 @@ fun SettingsScreen(
                     Switch(
                         checked = settings.keepScreenOnWhenConnected,
                         onCheckedChange = onKeepScreenOnChanged,
+                    )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Auto-connect to last adapter on launch",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = settings.lastAdapterName?.let {
+                                "Automatically connect to $it when the app opens"
+                            } ?: "Automatically connect to the last used OBD-II adapter when the app opens",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoConnectLastAdapter,
+                        onCheckedChange = onAutoConnectLastAdapterChanged,
                     )
                 }
             }

@@ -74,6 +74,10 @@ class TpmsViewModel(
         updateSettings { it.copy(keepScreenOnWhenConnected = enabled) }
     }
 
+    fun setAutoConnectLastAdapter(enabled: Boolean) {
+        updateSettings { it.copy(autoConnectLastAdapter = enabled) }
+    }
+
     fun updateThresholds(lowBar: Double, warningLowBar: Double, highBar: Double) {
         val valid = runCatching {
             PressureThresholds(lowBar = lowBar, warningLowBar = warningLowBar, highBar = highBar)
@@ -156,8 +160,42 @@ class TpmsViewModel(
             device = device,
             deviceDisplayName = displayName,
         )
-        startSessionInternal(transport = transport, isMock = false)
+        val address = runCatching { device.address }.getOrNull()
+        startSessionInternal(
+            transport = transport,
+            isMock = false,
+            adapterAddress = address,
+            onConnected = {
+                if (!address.isNullOrBlank()) {
+                    updateSettings {
+                        it.copy(
+                            lastAdapterAddress = address,
+                            lastAdapterName = displayName,
+                        )
+                    }
+                }
+            },
+        )
     }
+
+    fun autoConnectIfEnabled(
+        bondedDevices: List<BluetoothDevice>,
+        nameResolver: (BluetoothDevice) -> String = { device ->
+            runCatching { device.name }.getOrNull().orEmpty().ifBlank { "Unknown BT Device" }
+        },
+    ) {
+        val state = _uiState.value
+        if (!state.settings.autoConnectLastAdapter) return
+        if (state.connectionStatus != ConnectionStatus.DISCONNECTED) return
+        val targetAddress = state.settings.lastAdapterAddress?.trim()?.ifEmpty { null } ?: return
+        val match = bondedDevices.firstOrNull { device ->
+            runCatching { device.address }.getOrNull()
+                ?.equals(targetAddress, ignoreCase = true) == true
+        } ?: return
+        connectBluetoothDevice(match, nameResolver(match))
+    }
+
+    fun retryConnection() = retryLastConnection()
 
     fun retryLastConnection() {
         when (val target = lastConnectionTarget) {
@@ -168,12 +206,27 @@ class TpmsViewModel(
         }
     }
 
-    fun startSession(transport: ObdTransport, isMock: Boolean) {
+    fun startSession(
+        transport: ObdTransport,
+        isMock: Boolean,
+        adapterAddress: String? = null,
+        onConnected: (() -> Unit)? = null,
+    ) {
         lastConnectionTarget = ConnectionTarget.Direct(transport, isMock)
-        startSessionInternal(transport = transport, isMock = isMock)
+        startSessionInternal(
+            transport = transport,
+            isMock = isMock,
+            adapterAddress = adapterAddress,
+            onConnected = onConnected,
+        )
     }
 
-    private fun startSessionInternal(transport: ObdTransport, isMock: Boolean) {
+    private fun startSessionInternal(
+        transport: ObdTransport,
+        isMock: Boolean,
+        adapterAddress: String? = null,
+        onConnected: (() -> Unit)? = null,
+    ) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch(ioDispatcher) {
             runCatching { activeTransport?.disconnect() }
@@ -183,6 +236,7 @@ class TpmsViewModel(
                 it.copy(
                     connectionStatus = ConnectionStatus.CONNECTING,
                     activeAdapterName = transport.name,
+                    activeAdapterAddress = adapterAddress,
                     lastAdapterName = transport.name,
                     canRetry = lastConnectionTarget != null,
                     isMockMode = isMock,
@@ -201,6 +255,7 @@ class TpmsViewModel(
                     onLog = ::appendLog,
                 )
                 val adapterBanner = client.initialize()
+                onConnected?.invoke()
                 _uiState.update {
                     it.copy(
                         connectionStatus = ConnectionStatus.CONNECTED,
@@ -255,6 +310,7 @@ class TpmsViewModel(
             it.copy(
                 connectionStatus = ConnectionStatus.DISCONNECTED,
                 activeAdapterName = null,
+                activeAdapterAddress = null,
                 isMockMode = false,
                 statusMessage = "Disconnected",
             )
@@ -282,4 +338,43 @@ class TpmsViewModel(
     companion object {
         private const val MAX_LOG_ENTRIES = 200
     }
+}
+
+internal val LIKELY_OBD_KEYWORDS = listOf(
+    "obd",
+    "elm",
+    "vlinker",
+    "vgate",
+    "obdlink",
+    "carista",
+    "konnwei",
+    "viecar",
+)
+
+internal fun isLikelyObdAdapter(name: String): Boolean {
+    val lower = name.lowercase()
+    return LIKELY_OBD_KEYWORDS.any { lower.contains(it) }
+}
+
+internal fun sortPairedAdapters(
+    devices: List<PairedDeviceUi>,
+    lastAdapterAddress: String?,
+): List<PairedDeviceUi> {
+    val normalizedLast = lastAdapterAddress?.trim()?.uppercase()?.ifEmpty { null }
+    return devices.sortedWith(
+        compareByDescending<PairedDeviceUi> {
+            normalizedLast != null && it.address.trim().uppercase() == normalizedLast
+        }
+            .thenByDescending { isLikelyObdAdapter(it.name) }
+            .thenBy { it.name.lowercase() }
+            .thenBy { it.address.uppercase() },
+    )
+}
+
+internal fun findMatchingAdapter(
+    devices: List<PairedDeviceUi>,
+    targetAddress: String?,
+): PairedDeviceUi? {
+    val normalizedTarget = targetAddress?.trim()?.uppercase()?.ifEmpty { null } ?: return null
+    return devices.firstOrNull { it.address.trim().uppercase() == normalizedTarget }
 }

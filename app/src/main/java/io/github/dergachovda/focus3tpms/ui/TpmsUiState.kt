@@ -39,12 +39,16 @@ data class TpmsSettings(
     val obdHeader: String = Focus3TpmsConfig.OBD_HEADER,
     val protocolCommand: String = Elm327Client.DEFAULT_PROTOCOL_COMMAND,
     val keepScreenOnWhenConnected: Boolean = true,
+    val lastAdapterAddress: String? = null,
+    val lastAdapterName: String? = null,
+    val autoConnectLastAdapter: Boolean = false,
 )
 
 data class TpmsUiState(
     val activeTab: AppTab = AppTab.DASHBOARD,
     val connectionStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val activeAdapterName: String? = null,
+    val activeAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
     val canRetry: Boolean = false,
     val isMockMode: Boolean = false,

@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -323,5 +324,120 @@ class TpmsViewModelTest {
         assertEquals(30_000L, slowPollingThreshold)
         assertFalse(snapshot.isStale(nowMillis = 40_000L, staleAfterMillis = slowPollingThreshold))
         assertTrue(snapshot.isStale(nowMillis = 40_001L, staleAfterMillis = slowPollingThreshold))
+    }
+
+    @Test
+    fun `autoConnectLastAdapter loads, toggles, persists, and resets to default`() = runTest(testDispatcher) {
+        val repository = InMemorySettingsRepository(
+            TpmsSettings(
+                lastAdapterAddress = "AA:BB:CC:DD:EE:FF",
+                lastAdapterName = "vLinker FD+",
+                autoConnectLastAdapter = true,
+            ),
+        )
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            settingsRepository = repository,
+        )
+
+        assertTrue(viewModel.uiState.value.settings.autoConnectLastAdapter)
+        assertEquals("AA:BB:CC:DD:EE:FF", viewModel.uiState.value.settings.lastAdapterAddress)
+        assertEquals("vLinker FD+", viewModel.uiState.value.settings.lastAdapterName)
+
+        viewModel.setAutoConnectLastAdapter(false)
+        assertFalse(viewModel.uiState.value.settings.autoConnectLastAdapter)
+        assertFalse(repository.load().autoConnectLastAdapter)
+
+        viewModel.setAutoConnectLastAdapter(true)
+        assertTrue(repository.load().autoConnectLastAdapter)
+
+        viewModel.resetDefaults()
+        assertFalse(viewModel.uiState.value.settings.autoConnectLastAdapter)
+        assertNull(viewModel.uiState.value.settings.lastAdapterAddress)
+        assertNull(viewModel.uiState.value.settings.lastAdapterName)
+        assertFalse(repository.load().autoConnectLastAdapter)
+    }
+
+    @Test
+    fun `sortPairedAdapters puts remembered adapter first, then likely OBD adapters, then alphabetical`() {
+        val devices = listOf(
+            PairedDeviceUi("Sony WH-1000XM5", "11:22:33:44:55:01"),
+            PairedDeviceUi("Vgate vLinker FD+", "11:22:33:44:55:02"),
+            PairedDeviceUi("Anker Soundcore", "11:22:33:44:55:03"),
+            PairedDeviceUi("ELM327 v1.5", "11:22:33:44:55:04"),
+            PairedDeviceUi("OBDII", "11:22:33:44:55:05"),
+            PairedDeviceUi("Carista", "11:22:33:44:55:06"),
+        )
+
+        val sorted = sortPairedAdapters(devices, lastAdapterAddress = "11:22:33:44:55:01")
+
+        assertEquals(
+            listOf(
+                "Sony WH-1000XM5",
+                "Carista",
+                "ELM327 v1.5",
+                "OBDII",
+                "Vgate vLinker FD+",
+                "Anker Soundcore",
+            ),
+            sorted.map { it.name },
+        )
+    }
+
+    @Test
+    fun `isLikelyObdAdapter and findMatchingAdapter handle keywords and case-insensitive addresses`() {
+        assertTrue(isLikelyObdAdapter("Vgate vLinker FD+"))
+        assertTrue(isLikelyObdAdapter("KONNWEI KW902"))
+        assertTrue(isLikelyObdAdapter("Viecar Bluetooth 4.0"))
+        assertTrue(isLikelyObdAdapter("OBDLink MX+"))
+        assertFalse(isLikelyObdAdapter("Ford Audio"))
+
+        val devices = listOf(
+            PairedDeviceUi("vLinker FD+", "aa:bb:cc:dd:ee:ff"),
+            PairedDeviceUi("Ford Audio", "11:22:33:44:55:66"),
+        )
+        assertEquals("aa:bb:cc:dd:ee:ff", findMatchingAdapter(devices, "AA:BB:CC:DD:EE:FF")?.address)
+        assertNull(findMatchingAdapter(devices, "00:00:00:00:00:00"))
+        assertNull(findMatchingAdapter(devices, null))
+    }
+
+    @Test
+    fun `startSession invokes onConnected and retryConnection reconnects mock session`() = runTest(testDispatcher) {
+        val repository = InMemorySettingsRepository()
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+            settingsRepository = repository,
+        )
+        val mockTransport = MockObdTransport(
+            responseDelayMillis = 0L,
+            enableDrift = false,
+        )
+        var onConnectedCalls = 0
+
+        try {
+            viewModel.startSession(
+                transport = mockTransport,
+                isMock = true,
+                adapterAddress = "00:11:22:33:44:55",
+                onConnected = { onConnectedCalls++ },
+            )
+            runCurrent()
+
+            assertEquals(1, onConnectedCalls)
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+            assertEquals("00:11:22:33:44:55", viewModel.uiState.value.activeAdapterAddress)
+
+            viewModel.retryConnection()
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+
+        assertNull(viewModel.uiState.value.activeAdapterAddress)
     }
 }

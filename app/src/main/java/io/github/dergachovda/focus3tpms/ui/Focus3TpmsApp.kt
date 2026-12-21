@@ -1,5 +1,11 @@
 package io.github.dergachovda.focus3tpms.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +62,11 @@ fun Focus3TpmsApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        tryAutoConnectOnLaunch(context, viewModel)
+    }
 
     BackHandler(enabled = drawerState.isOpen || state.activeTab != AppTab.DASHBOARD) {
         if (drawerState.isOpen) {
@@ -134,6 +147,7 @@ fun Focus3TpmsApp(
                         onConnectMock = viewModel::connectMock,
                         onConnectBluetooth = viewModel::connectBluetoothDevice,
                         onDisconnect = viewModel::disconnect,
+                        onRetry = viewModel::retryConnection,
                         modifier = Modifier.padding(innerPadding),
                     )
                     AppTab.LOG -> ObdLogScreen(
@@ -147,6 +161,7 @@ fun Focus3TpmsApp(
                         onUnitSelected = viewModel::setUnit,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
                         onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
+                        onAutoConnectLastAdapterChanged = viewModel::setAutoConnectLastAdapter,
                         onThresholdsSaved = viewModel::updateThresholds,
                         onObdConfigSaved = viewModel::updateObdConfig,
                         onObdConfigSaveAndReconnect = viewModel::saveObdConfigAndReconnect,
@@ -180,4 +195,30 @@ private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.ADAPTER -> Icons.Filled.Bluetooth
     AppTab.LOG -> Icons.Filled.Terminal
     AppTab.SETTINGS -> Icons.Filled.Settings
+}
+
+@SuppressLint("MissingPermission")
+private fun tryAutoConnectOnLaunch(context: Context, viewModel: TpmsViewModel) {
+    val settings = viewModel.uiState.value.settings
+    if (!settings.autoConnectLastAdapter || settings.lastAdapterAddress.isNullOrBlank()) return
+
+    val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+    if (!hasPermission) return
+
+    val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    val adapter = manager?.adapter ?: return
+    if (!adapter.isEnabled) return
+
+    val bondedDevices = runCatching { adapter.bondedDevices.orEmpty().toList() }
+        .getOrDefault(emptyList())
+    if (bondedDevices.isNotEmpty()) {
+        viewModel.autoConnectIfEnabled(bondedDevices)
+    }
 }
