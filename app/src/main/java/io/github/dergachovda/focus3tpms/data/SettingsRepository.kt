@@ -75,6 +75,20 @@ class SharedPreferencesSettingsRepository(
             defaults.autoConnectLastAdapter,
         )
 
+        val debugLoggingEnabled = prefs.getBoolean(
+            KEY_DEBUG_LOGGING_ENABLED,
+            defaults.debugLoggingEnabled,
+        )
+
+        val logRetentionDays = prefs
+            .getInt(KEY_LOG_RETENTION_DAYS, defaults.logRetentionDays)
+            .coerceIn(MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS)
+
+        val maskMacOnExport = prefs.getBoolean(
+            KEY_MASK_MAC_ON_EXPORT,
+            defaults.maskMacOnExport,
+        )
+
         return TpmsSettings(
             unit = unit,
             thresholds = thresholds,
@@ -85,6 +99,9 @@ class SharedPreferencesSettingsRepository(
             lastAdapterAddress = lastAdapterAddress,
             lastAdapterName = lastAdapterName,
             autoConnectLastAdapter = autoConnectLastAdapter,
+            debugLoggingEnabled = debugLoggingEnabled,
+            logRetentionDays = logRetentionDays,
+            maskMacOnExport = maskMacOnExport,
         )
     }
 
@@ -101,6 +118,9 @@ class SharedPreferencesSettingsRepository(
             .putString(KEY_LAST_ADAPTER_ADDRESS, settings.lastAdapterAddress)
             .putString(KEY_LAST_ADAPTER_NAME, settings.lastAdapterName)
             .putBoolean(KEY_AUTO_CONNECT_LAST_ADAPTER, settings.autoConnectLastAdapter)
+            .putBoolean(KEY_DEBUG_LOGGING_ENABLED, settings.debugLoggingEnabled)
+            .putInt(KEY_LOG_RETENTION_DAYS, settings.logRetentionDays)
+            .putBoolean(KEY_MASK_MAC_ON_EXPORT, settings.maskMacOnExport)
             .apply()
     }
 
@@ -118,6 +138,8 @@ class SharedPreferencesSettingsRepository(
 
         private const val MIN_POLLING_INTERVAL_MS = 500L
         private const val MAX_POLLING_INTERVAL_MS = 15_000L
+        private const val MIN_LOG_RETENTION_DAYS = 1
+        private const val MAX_LOG_RETENTION_DAYS = 365
 
         private const val KEY_UNIT = "unit"
         private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
@@ -130,5 +152,8 @@ class SharedPreferencesSettingsRepository(
         private const val KEY_LAST_ADAPTER_ADDRESS = "last_adapter_address"
         private const val KEY_LAST_ADAPTER_NAME = "last_adapter_name"
         private const val KEY_AUTO_CONNECT_LAST_ADAPTER = "auto_connect_last_adapter"
+        private const val KEY_DEBUG_LOGGING_ENABLED = "debug_logging_enabled"
+        private const val KEY_LOG_RETENTION_DAYS = "log_retention_days"
+        private const val KEY_MASK_MAC_ON_EXPORT = "mask_mac_on_export"
     }
 }

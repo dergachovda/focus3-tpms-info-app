@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,12 +31,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.ui.TpmsSettings
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -143,6 +149,7 @@ internal fun validateObdConfigInput(
 fun SettingsScreen(
     settings: TpmsSettings,
     isConnected: Boolean = false,
+    logStoreStats: LogStoreStats = LogStoreStats(),
     onUnitSelected: (PressureUnit) -> Unit,
     onPollingIntervalSelected: (Long) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
@@ -152,6 +159,11 @@ fun SettingsScreen(
     onObdConfigSaveAndReconnect: (header: String, protocol: String) -> Unit = { header, protocol ->
         onObdConfigSaved(header, protocol)
     },
+    onDebugLoggingChanged: (Boolean) -> Unit = {},
+    onLogRetentionDaysSelected: (Int) -> Unit = {},
+    onMaskMacOnExportChanged: (Boolean) -> Unit = {},
+    onClearStoredLogs: () -> Unit = {},
+    onExportLogsZip: suspend () -> File? = { null },
     onResetDefaults: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -175,6 +187,7 @@ fun SettingsScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     fun showMessage(message: String) {
         scope.launch {
@@ -466,6 +479,153 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Reset to Defaults")
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Developer & Diagnostics",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Debug Mode",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Record raw TX/RX OBD frames in addition to INFO and ERROR events",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.debugLoggingEnabled,
+                            onCheckedChange = onDebugLoggingChanged,
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Log Retention",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1 to "1d", 7 to "7d", 30 to "30d", 90 to "90d").forEach { (days, label) ->
+                                FilterChip(
+                                    selected = settings.logRetentionDays == days,
+                                    onClick = { onLogRetentionDaysSelected(days) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Mask MAC Addresses on Export",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Redact Bluetooth MAC addresses before sharing log archives",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.maskMacOnExport,
+                            onCheckedChange = onMaskMacOnExportChanged,
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    val fileWord = if (logStoreStats.fileCount == 1) "file" else "files"
+                    val sizeKb = String.format(Locale.US, "%.1f", logStoreStats.totalBytes / 1024.0)
+                    Text(
+                        text = "Stored logs: ${logStoreStats.fileCount} $fileWord, $sizeKb KB",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                onClearStoredLogs()
+                                showMessage("Stored logs cleared")
+                            },
+                            enabled = logStoreStats.fileCount > 0,
+                        ) {
+                            Text("Clear Stored Logs")
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val zipFile = onExportLogsZip()
+                                    if (zipFile == null) {
+                                        showMessage("No stored logs to export")
+                                        return@launch
+                                    }
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        zipFile,
+                                    )
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/zip"
+                                        putExtra(Intent.EXTRA_EMAIL, arrayOf("dergachovda@gmail.com"))
+                                        putExtra(Intent.EXTRA_SUBJECT, "Focus 3 TPMS Diagnostic Logs")
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "Attached are local Focus 3 TPMS diagnostic logs.",
+                                        )
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(intent, "Send Logs to Dev Team"),
+                                        )
+                                    }.onFailure {
+                                        showMessage("No email or share app available")
+                                    }
+                                }
+                            },
+                            enabled = logStoreStats.fileCount > 0,
+                        ) {
+                            Text("Send Logs to Dev Team")
+                        }
+                    }
+                }
             }
         }
 

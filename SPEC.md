@@ -101,10 +101,11 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
     - *(Optional later)* BLE / Wi-Fi TCP transport
   - `obd` — ELM327 AT command runner, UDS `22` request/response parser (handling single-frame and multi-frame ISO-TP responses, `NO DATA`, `STOPPED`, adapter timeouts)
   - `domain` — 4-wheel TPMS state model (`LF`, `RF`, `RR`, `LR`), BAR/PSI conversion, configurable pressure thresholds (normal / warning / low), staleness indicator
+  - `logging` — Persistent local rotating OBD log store (`RotatingFileLogStore`: daily `obd-YYYY-MM-DD.log` files, `2 MB` per-file rotation, `10 MB` total cap, configurable retention pruning, and zip export via `FileProvider` with optional MAC address masking)
   - `ui` —
     - Main car-view screen: 4-wheel visual layout showing live pressure per wheel with color-coded status (portrait phone + landscape head-unit friendly)
     - Adapter picker (paired Bluetooth devices + Mock mode toggle)
-    - Settings (units BAR/PSI, low/high thresholds, polling interval, custom header/PID override)
+    - Settings (units BAR/PSI, low/high thresholds, polling interval, custom header/PID override, and **Developer & Diagnostics** for Debug Mode raw `TX`/`RX` logging, `1d`/`7d`/`30d`/`90d` retention, MAC masking, clearing, and sharing zipped logs)
     - Debug / Raw OBD Log screen (for in-car troubleshooting and verifying real ECU frames)
 
 ---

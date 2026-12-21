@@ -48,10 +48,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dergachovda.focus3tpms.data.SharedPreferencesSettingsRepository
+import io.github.dergachovda.focus3tpms.logging.RotatingFileLogStore
 import io.github.dergachovda.focus3tpms.ui.components.CarTpmsDashboard
 import io.github.dergachovda.focus3tpms.ui.screens.AdapterScreen
 import io.github.dergachovda.focus3tpms.ui.screens.ObdLogScreen
 import io.github.dergachovda.focus3tpms.ui.screens.SettingsScreen
+import java.io.File
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +160,7 @@ fun Focus3TpmsApp(
                     AppTab.SETTINGS -> SettingsScreen(
                         settings = state.settings,
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
+                        logStoreStats = state.logStoreStats,
                         onUnitSelected = viewModel::setUnit,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
                         onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
@@ -165,6 +168,11 @@ fun Focus3TpmsApp(
                         onThresholdsSaved = viewModel::updateThresholds,
                         onObdConfigSaved = viewModel::updateObdConfig,
                         onObdConfigSaveAndReconnect = viewModel::saveObdConfigAndReconnect,
+                        onDebugLoggingChanged = viewModel::setDebugLoggingEnabled,
+                        onLogRetentionDaysSelected = viewModel::setLogRetentionDays,
+                        onMaskMacOnExportChanged = viewModel::setMaskMacOnExport,
+                        onClearStoredLogs = viewModel::clearStoredLogs,
+                        onExportLogsZip = viewModel::exportLogsZip,
                         onResetDefaults = viewModel::resetDefaults,
                         modifier = Modifier.padding(innerPadding),
                     )
@@ -184,6 +192,10 @@ private fun rememberTpmsViewModelFactory(): ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return TpmsViewModel(
                     settingsRepository = SharedPreferencesSettingsRepository(context),
+                    localLogStore = RotatingFileLogStore(
+                        logDir = File(context.filesDir, "obd_logs"),
+                        exportDir = File(context.cacheDir, "shared_logs"),
+                    ),
                 ) as T
             }
         }

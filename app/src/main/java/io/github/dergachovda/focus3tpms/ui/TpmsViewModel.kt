@@ -8,6 +8,8 @@ import io.github.dergachovda.focus3tpms.data.SettingsRepository
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.logging.LocalLogStore
+import io.github.dergachovda.focus3tpms.logging.NoOpLocalLogStore
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.BluetoothClassicTransport
@@ -24,11 +26,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class TpmsViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
     private val settingsRepository: SettingsRepository = InMemorySettingsRepository(),
+    private val localLogStore: LocalLogStore = NoOpLocalLogStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -46,6 +51,13 @@ class TpmsViewModel(
     private var lastConnectionTarget: ConnectionTarget? = null
     private var pollingJob: Job? = null
     private var nextLogId: Long = 1L
+
+    init {
+        viewModelScope.launch(ioDispatcher) {
+            localLogStore.pruneExpired(_uiState.value.settings.logRetentionDays)
+            refreshLogStoreStats()
+        }
+    }
 
     private inline fun updateSettings(transform: (TpmsSettings) -> TpmsSettings) {
         var updatedSettings: TpmsSettings? = null
@@ -76,6 +88,39 @@ class TpmsViewModel(
 
     fun setAutoConnectLastAdapter(enabled: Boolean) {
         updateSettings { it.copy(autoConnectLastAdapter = enabled) }
+    }
+
+    fun setDebugLoggingEnabled(enabled: Boolean) {
+        updateSettings { it.copy(debugLoggingEnabled = enabled) }
+    }
+
+    fun setLogRetentionDays(days: Int) {
+        val validDays = days.coerceIn(1, 365)
+        updateSettings { it.copy(logRetentionDays = validDays) }
+        viewModelScope.launch(ioDispatcher) {
+            localLogStore.pruneExpired(validDays)
+            refreshLogStoreStats()
+        }
+    }
+
+    fun setMaskMacOnExport(enabled: Boolean) {
+        updateSettings { it.copy(maskMacOnExport = enabled) }
+    }
+
+    fun clearStoredLogs() {
+        viewModelScope.launch(ioDispatcher) {
+            localLogStore.clear()
+            refreshLogStoreStats()
+        }
+    }
+
+    suspend fun exportLogsZip(): File? = withContext(ioDispatcher) {
+        localLogStore.exportZip(maskMacAddresses = _uiState.value.settings.maskMacOnExport)
+    }
+
+    private fun refreshLogStoreStats() {
+        val stats = localLogStore.stats()
+        _uiState.update { it.copy(logStoreStats = stats) }
     }
 
     fun updateThresholds(lowBar: Double, warningLowBar: Double, highBar: Double) {
@@ -324,9 +369,15 @@ class TpmsViewModel(
     @Synchronized
     private fun appendLog(entry: ObdLogEntry) {
         val assigned = entry.copy(id = nextLogId++)
+        var includeRaw = false
         _uiState.update { state ->
+            includeRaw = state.settings.debugLoggingEnabled
             val updated = (state.logs + assigned).takeLast(MAX_LOG_ENTRIES)
             state.copy(logs = updated)
+        }
+        viewModelScope.launch(ioDispatcher) {
+            localLogStore.write(assigned, includeRawTraffic = includeRaw)
+            refreshLogStoreStats()
         }
     }
 

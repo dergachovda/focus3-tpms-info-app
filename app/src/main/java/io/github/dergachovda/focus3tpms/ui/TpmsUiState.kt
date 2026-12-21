@@ -4,6 +4,7 @@ import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
+import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 
@@ -42,6 +43,9 @@ data class TpmsSettings(
     val lastAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
     val autoConnectLastAdapter: Boolean = false,
+    val debugLoggingEnabled: Boolean = false,
+    val logRetentionDays: Int = 7,
+    val maskMacOnExport: Boolean = true,
 )
 
 data class TpmsUiState(
@@ -57,4 +61,5 @@ data class TpmsUiState(
     val snapshot: TpmsSnapshot = TpmsSnapshot.empty(),
     val settings: TpmsSettings = TpmsSettings(),
     val logs: List<ObdLogEntry> = emptyList(),
+    val logStoreStats: LogStoreStats = LogStoreStats(),
 )

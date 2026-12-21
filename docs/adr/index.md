@@ -4,6 +4,7 @@ Index of architectural decisions recorded for this project.
 
 | ID | Status | Title | Spec Impact | File |
 |---|---|---|---|---|
+| 0001 | accepted | Debug Mode and Rotating Local OBD File Logging | minor | [0001-debug-mode-local-logging.md](0001-debug-mode-local-logging.md) |
 | 0002 | accepted | Adaptive Dashboard Layout, Axle Alignment, and Keep-Screen-On | none | [0002-dashboard-adaptive-layout-ergonomics.md](0002-dashboard-adaptive-layout-ergonomics.md) |
 | 0003 | accepted | Dashboard Connection Status, Stale Data, and One-Tap Retry | none | [0003-dashboard-connection-stale-feedback.md](0003-dashboard-connection-stale-feedback.md) |
 | 0004 | accepted | Adapter Picker UX, Bluetooth-Off Handling, and Quick Reconnect | none | [0004-adapter-picker-ux-reconnect.md](0004-adapter-picker-ux-reconnect.md) |

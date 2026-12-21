@@ -1,9 +1,12 @@
 package io.github.dergachovda.focus3tpms.ui
 
 import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
+import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
+import io.github.dergachovda.focus3tpms.logging.LocalLogStore
+import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
@@ -25,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TpmsViewModelTest {
@@ -439,5 +443,78 @@ class TpmsViewModelTest {
         }
 
         assertNull(viewModel.uiState.value.activeAdapterAddress)
+    }
+
+    @Test
+    fun `diagnostic logging settings, prune, clear, and export integrate with LocalLogStore`() = runTest(testDispatcher) {
+        val fakeStore = object : LocalLogStore {
+            val written = mutableListOf<Pair<ObdLogEntry, Boolean>>()
+            val prunedDays = mutableListOf<Int>()
+            var clearedCount = 0
+            var lastMaskArg: Boolean? = null
+
+            override fun write(entry: ObdLogEntry, includeRawTraffic: Boolean) {
+                written += entry to includeRawTraffic
+            }
+
+            override fun pruneExpired(retentionDays: Int) {
+                prunedDays += retentionDays
+            }
+
+            override fun stats(): LogStoreStats =
+                LogStoreStats(fileCount = if (written.isEmpty()) 0 else 1, totalBytes = written.size * 64L)
+
+            override fun clear() {
+                clearedCount++
+                written.clear()
+            }
+
+            override fun exportZip(maskMacAddresses: Boolean): File? {
+                lastMaskArg = maskMacAddresses
+                return if (written.isEmpty()) null else File("dummy.zip")
+            }
+        }
+        val repository = InMemorySettingsRepository()
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+            settingsRepository = repository,
+            localLogStore = fakeStore,
+        )
+
+        runCurrent()
+        assertEquals(listOf(7), fakeStore.prunedDays)
+
+        viewModel.setDebugLoggingEnabled(true)
+        viewModel.setLogRetentionDays(30)
+        viewModel.setMaskMacOnExport(false)
+        runCurrent()
+
+        assertTrue(repository.load().debugLoggingEnabled)
+        assertEquals(30, repository.load().logRetentionDays)
+        assertFalse(repository.load().maskMacOnExport)
+        assertEquals(listOf(7, 30), fakeStore.prunedDays)
+
+        val mockTransport = MockObdTransport(responseDelayMillis = 0L, enableDrift = false)
+        try {
+            viewModel.startSession(transport = mockTransport, isMock = true)
+            runCurrent()
+            assertTrue(fakeStore.written.isNotEmpty())
+            assertTrue(fakeStore.written.all { (_, includeRaw) -> includeRaw })
+            assertEquals(1, viewModel.uiState.value.logStoreStats.fileCount)
+
+            val exported = viewModel.exportLogsZip()
+            assertEquals(File("dummy.zip"), exported)
+            assertEquals(false, fakeStore.lastMaskArg)
+
+            viewModel.clearStoredLogs()
+            runCurrent()
+            assertEquals(1, fakeStore.clearedCount)
+            assertEquals(0, viewModel.uiState.value.logStoreStats.fileCount)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
     }
 }
