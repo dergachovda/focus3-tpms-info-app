@@ -2,7 +2,8 @@
 
 **Repository:** `focus3-tpms-info-app`
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v0.1.0dev2` on `develop` — pre-validation UI/logging polish complete (ADRs 0001–0007), awaiting Step 5 (in-car validation on Ford Focus 3)
+**Status:** `v0.1.0dev2` pre-release published on `develop` — pre-validation UI/logging polish complete (ADRs 0001–0007), awaiting Step 5 (in-car validation on Ford Focus 3)
+**Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---
 
@@ -87,7 +88,7 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
      - `full_description.txt`
      - `images/phoneScreenshots/`
      - `changelogs/<versionCode>.txt`
-   - F-Droid tracks stable `vX.Y.Z` tags (`^v[0-9]+\.[0-9]+\.[0-9]+$`) from `main` with monotonically increasing `versionCode` and matching `changelogs/<versionCode>.txt`, ignoring `devN` and `rcN` pre-release tags.
+   - F-Droid tracks stable `vX.Y.Z` tags (`^v[0-9]+\.[0-9]+\.[0-9]+$`) from `main` with monotonically increasing `versionCode` and matching `changelogs/<versionCode>.txt`, ignoring pre-release tags (see [AGENTS.md](AGENTS.md) for full branching and versioning rules).
 
 ---
 
@@ -112,29 +113,7 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 
 ---
 
-## 6. Git Workflow & Release Versioning
-
-### Branching Model & Promotion Flow
-- `main`: stable releases only (`vX.Y.Z`).
-- `develop`: default working / integration branch (`vX.Y.ZdevN`).
-- `feature/*`: branched from `develop` and merged back into `develop` via **squash merge**.
-- `release-v<major>` (e.g., `release-v0`): long-lived major release stabilization & maintenance branch promoted from `develop` via **merge commit (`--no-ff`)**, hosting release candidates (`vX.Y.ZrcN`) and promoted to `main` via **merge commit (`--no-ff`)**.
-- `hotfix/*`: urgent fixes branched from `release-v<major>`, merged back into `release-v<major>` via **squash merge**, promoted `release-v<major> -> main` via **merge commit (`--no-ff`)**, and back-merged `release-v<major> -> develop` via **merge commit (`--no-ff`)** so `develop` does not regress.
-
-### Release & Pre-Release Versioning
-- **Stable release:** `X.Y.Z` / Git tag `vX.Y.Z` (tagged on `main`; F-Droid tracks `^v[0-9]+\.[0-9]+\.[0-9]+$`).
-- **Dev / Beta build:** `X.Y.ZdevN` / Git tag `vX.Y.ZdevN` (tagged on `develop`).
-- **Release Candidate:** `X.Y.ZrcN` / Git tag `vX.Y.ZrcN` (tagged on `release-v<major>`).
-- *(Historical pre-convention tag `v0.1.0-beta.1` remains as-is in Git history.)*
-- `versionName` in `app/build.gradle.kts` must match the tag without the leading `v`; `versionCode` must strictly increase on every release/pre-release, paired with `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
-
-### CI & Release Automation
-- `.github/workflows/ci.yml`: runs `./gradlew testDebugUnitTest assembleDebug --no-daemon` on pushes and pull requests targeting `main`, `develop`, and `release-v*`.
-- `.github/workflows/release.yml`: triggers on `v*` tags (or manual `workflow_dispatch`), validates the tag format (`vX.Y.Z`, `vX.Y.ZdevN`, `vX.Y.ZrcN`), classifies `devN`/`rcN` as GitHub pre-releases, verifies `app/build.gradle.kts` `versionName` matches `${TAG#v}`, builds debug & release APKs, and publishes the GitHub Release.
-
----
-
-## 7. Implementation Plan
+## 6. Implementation Plan
 
 - [x] **Step 1 — Lock Down Config & Project Metadata**
   - Imported verified Torque Pro config into [`docs/torque-pro-focus3-tpms.csv`](docs/torque-pro-focus3-tpms.csv) (header `726`, PIDs `222813`–`222816`, BAR/PSI/kPa formulas).
@@ -147,13 +126,13 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 - [x] **Step 4 — Build Compose UI**
   - Implemented `TpmsUiState`, `TpmsViewModel`, adaptive portrait/landscape `CarTpmsDashboard` (4-wheel cards + top-down Focus 3 Canvas silhouette), `AdapterScreen` (paired Bluetooth devices, Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` permission handling, offline Mock scenarios), `SettingsScreen`, `ObdLogScreen`, `Focus3TpmsApp` (`ModalNavigationDrawer` + `TopAppBar` + `BoxWithConstraints` adaptive portrait/landscape dashboard), and `TpmsViewModelTest`.
 - [x] **Step 4.5 — Pre-Validation UI, Persistence, Logging & Release Workflow Polish**
-  - Implemented persistent rotating local OBD file logging & `.zip` export (`ADR-0001`), adaptive axle-aligned dashboard & keep-screen-on (`ADR-0002`), live freshness / stale / asleep sensor feedback & one-tap retry (`ADR-0003`), Bluetooth-first adapter picker & opt-in quick reconnect (`ADR-0004`), system Back navigation & dark slate/cyan palette (`ADR-0005`), `SharedPreferences` settings persistence & unit-aware validation (`ADR-0006`), smart-follow OBD log with filters & copy (`ADR-0007`), and Git branching / `v`-prefixed release versioning (`ADR-0008`).
+  - Implemented persistent rotating local OBD file logging & `.zip` export (`ADR-0001`), adaptive axle-aligned dashboard & keep-screen-on (`ADR-0002`), live freshness / stale / asleep sensor feedback & one-tap retry (`ADR-0003`), Bluetooth-first adapter picker & opt-in quick reconnect (`ADR-0004`), system Back navigation & dark slate/cyan palette (`ADR-0005`), `SharedPreferences` settings persistence & unit-aware validation (`ADR-0006`), smart-follow OBD log with filters & copy (`ADR-0007`), and standardized release workflow & agent runbooks (`ADR-0008`, `ADR-0009`).
 - [ ] **Step 5 — In-Car Validation & UI Polish**
   - Test on real Ford Focus 3 + OBD-II adapter; compare readings side-by-side with Torque Pro.
   - Harden edge cases (ignition off, sleeping TPMS sensors before rolling, reconnect on drop).
   - Add **"About"** menu item & screen (app version/code from `BuildConfig`, creator info, GitHub repo & GPL-3.0 license, optional IPD reference).
 - [ ] **Step 6 — F-Droid Release**
-  - Run F-Droid compliance checks, add screenshots & Fastlane metadata, release `v0.1.0` via `develop -> release-v0 -> main`, and submit RFP / Merge Request to `fdroid/fdroiddata`.
+  - Run F-Droid compliance checks, add screenshots & Fastlane metadata, cut stable release `v0.1.0` (per [AGENTS.md](AGENTS.md)), and submit RFP / Merge Request to `fdroid/fdroiddata`.
 - [ ] **Step 7 — Standalone Wear OS App (`:wear`)**
   - Extract shared OBD-II / transport / domain logic into a `:core-obd` module (kept decoupled from phone UI starting in Step 3).
   - Add `:wear` module using 100% FOSS AndroidX Wear Compose (`androidx.wear.compose`), connecting directly to the OBD-II adapter over Bluetooth Classic (SPP/RFCOMM) with zero GMS (`play-services-wearable`) dependencies.
@@ -162,12 +141,6 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 
 ---
 
-## 8. Resolved Decisions
+## 7. Architecture Decision Records
 
-> Accepted Architecture Decision Records are indexed in [`docs/adr/index.md`](docs/adr/index.md) (`ADR-0001`–`ADR-0008`).
-
-1. **Torque Pro Config:** Header `726`, PIDs `222813`–`222816`, no custom diagnostic init, formulas verified in [`docs/torque-pro-focus3-tpms.csv`](docs/torque-pro-focus3-tpms.csv).
-2. **Adapter & Transport:** ELM327 / Vgate vLinker FD+ over Bluetooth Classic (SPP/RFCOMM) first, plus `MockObdTransport`.
-3. **Identity & License:** `Focus 3 TPMS` (`io.github.dergachovda.focus3tpms`), `GPL-3.0-or-later`, `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`.
-4. **Form Factor:** Phone portrait and Android car head-unit landscape first; standalone Wear OS app (`:wear` + `:core-obd`, direct Bluetooth Classic, no GMS) planned as Step 7 after in-car validation.
-5. **Git Workflow & Release Versioning (`ADR-0008`):** `feature/* -> develop -> release-v<major> -> main` (with `hotfix/*` off `release-v<major>` and back-merge to `develop`), squash merges for `feature/*`/`hotfix/*`, `--no-ff` merges for release promotions, and `v`-prefixed tags (`vX.Y.Z`, `vX.Y.ZdevN`, `vX.Y.ZrcN`).
+Accepted architecture, product, and workflow decisions (`ADR-0001`–`ADR-0009`) are recorded in [`docs/adr/index.md`](docs/adr/index.md). Active contributor guardrails, Git branching, release versioning, and runbooks live in [`AGENTS.md`](AGENTS.md).

@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing git tag to release (e.g. v0.1.0, v0.1.0dev2, v0.1.0rc1)"
+        description: "Existing git tag to release (e.g. v0.1.0, v0.1.0dev3, v0.1.0rc1)"
         required: true
-        default: "v0.1.0dev2"
 
 permissions:
   contents: write
@@ -22,19 +21,36 @@ jobs:
       - name: Determine release tag
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF_NAME}"
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            PRERELEASE="false"
           elif [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((dev|rc)[0-9]+|-.*)$ ]]; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            PRERELEASE="true"
           else
             echo "Error: tag '${TAG}' does not match expected format (vX.Y.Z, vX.Y.ZdevN, or vX.Y.ZrcN)." >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Check release does not already exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Error: GitHub Release '${TAG}' already exists. Immutable releases cannot be modified or have assets re-uploaded; cut a new tag instead." >&2
             exit 1
           fi
 
@@ -43,16 +59,41 @@ jobs:
         with:
           ref: ${{ steps.meta.outputs.tag }}
 
-      - name: Verify versionName matches tag
+      - name: Verify version metadata and Fastlane changelog
+        id: app_meta
         shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
+          set -euo pipefail
           EXPECTED_VERSION="${TAG#v}"
-          ACTUAL_VERSION=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-          if [ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]; then
-            echo "Error: app/build.gradle.kts versionName ('${ACTUAL_VERSION}') does not match tag '${TAG}' (expected '${EXPECTED_VERSION}')." >&2
+          VERSION_NAME=$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+
+          if [ -z "${VERSION_NAME}" ] || [ "${VERSION_NAME}" != "${EXPECTED_VERSION}" ]; then
+            echo "Error: app/build.gradle.kts versionName ('${VERSION_NAME}') does not match tag '${TAG}' (expected '${EXPECTED_VERSION}')." >&2
             exit 1
           fi
+          if ! [[ "${VERSION_CODE}" =~ ^[0-9]+$ ]]; then
+            echo "Error: could not extract numeric versionCode from app/build.gradle.kts (got '${VERSION_CODE}')." >&2
+            exit 1
+          fi
+
+          CHANGELOG_FILE="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          if [ -f "${CHANGELOG_FILE}" ]; then
+            CHAR_COUNT=$(wc -m < "${CHANGELOG_FILE}" | tr -d '[:space:]')
+            echo "Found Fastlane changelog ${CHANGELOG_FILE} (${CHAR_COUNT} chars)."
+            if [ "${CHAR_COUNT}" -gt 500 ]; then
+              echo "Error: ${CHANGELOG_FILE} is ${CHAR_COUNT} characters (F-Droid Fastlane limit is 500)." >&2
+              exit 1
+            fi
+            echo "changelog_file=${CHANGELOG_FILE}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No Fastlane changelog found at ${CHANGELOG_FILE}; release will use GitHub auto-generated notes only."
+            echo "changelog_file=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -69,20 +110,111 @@ jobs:
       - name: Run unit tests and build APKs
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
-      - name: Prepare versioned APK artifacts
+      - name: Prepare and optionally sign APK artifacts
+        id: artifacts
         shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          rm -rf dist
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/focus3-tpms-${{ steps.meta.outputs.tag }}-debug.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/focus3-tpms-${{ steps.meta.outputs.tag }}-release-unsigned.apk"
+
+          DEBUG_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_UNSIGNED_SRC="app/build/outputs/apk/release/app-release-unsigned.apk"
+          DEBUG_OUT="dist/focus3-tpms-${TAG}-debug.apk"
+
+          cp "${DEBUG_SRC}" "${DEBUG_OUT}"
+
+          SET_COUNT=0
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then SET_COUNT=$((SET_COUNT + 1)); fi
+          if [ -n "${ANDROID_KEYSTORE_PASSWORD}" ]; then SET_COUNT=$((SET_COUNT + 1)); fi
+          if [ -n "${ANDROID_KEY_ALIAS}" ]; then SET_COUNT=$((SET_COUNT + 1)); fi
+          if [ -n "${ANDROID_KEY_PASSWORD}" ]; then SET_COUNT=$((SET_COUNT + 1)); fi
+
+          if [ "${SET_COUNT}" -eq 4 ]; then
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+            if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}/build-tools" ]; then
+              echo "Error: Android SDK build-tools not found (ANDROID_SDK_ROOT/ANDROID_HOME not set)." >&2
+              exit 1
+            fi
+            BUILD_TOOLS_DIR=$(find "${SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+            if [ -z "${BUILD_TOOLS_DIR}" ] || [ ! -x "${BUILD_TOOLS_DIR}/zipalign" ] || [ ! -x "${BUILD_TOOLS_DIR}/apksigner" ]; then
+              echo "Error: zipalign or apksigner missing in '${BUILD_TOOLS_DIR}'." >&2
+              exit 1
+            fi
+
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            ALIGNED_APK="${RUNNER_TEMP}/app-release-aligned.apk"
+            RELEASE_OUT="dist/focus3-tpms-${TAG}-release.apk"
+
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_PATH}"
+            chmod 600 "${KEYSTORE_PATH}"
+
+            "${BUILD_TOOLS_DIR}/zipalign" -f -p 4 "${RELEASE_UNSIGNED_SRC}" "${ALIGNED_APK}"
+            "${BUILD_TOOLS_DIR}/apksigner" sign \
+              --ks "${KEYSTORE_PATH}" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "${RELEASE_OUT}" \
+              "${ALIGNED_APK}"
+            "${BUILD_TOOLS_DIR}/apksigner" verify --verbose "${RELEASE_OUT}"
+            rm -f "${ALIGNED_APK}"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signed release APK generated at ${RELEASE_OUT}."
+          elif [ "${SET_COUNT}" -gt 0 ]; then
+            echo "Error: partial Android signing secrets configured (${SET_COUNT}/4). Set all four (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) or none." >&2
+            exit 1
+          else
+            RELEASE_OUT="dist/focus3-tpms-${TAG}-release-unsigned.apk"
+            cp "${RELEASE_UNSIGNED_SRC}" "${RELEASE_OUT}"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android signing secrets not configured; publishing unsigned release APK (${RELEASE_OUT})."
+          fi
+
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Clean up temporary signing files
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/app-release-aligned.apk"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus3-tpms-${{ steps.meta.outputs.tag }}
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Focus 3 TPMS ${{ steps.meta.outputs.tag }}"
-          prerelease: ${{ steps.meta.outputs.prerelease }}
-          generate_release_notes: true
-          files: |
-            dist/focus3-tpms-${{ steps.meta.outputs.tag }}-debug.apk
-            dist/focus3-tpms-${{ steps.meta.outputs.tag }}-release-unsigned.apk
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          CHANGELOG_FILE: ${{ steps.app_meta.outputs.changelog_file }}
+        run: |
+          set -euo pipefail
+          GH_ARGS=(
+            release create "${TAG}"
+            --verify-tag
+            --title "Focus 3 TPMS ${TAG}"
+            --generate-notes
+          )
+          if [ "${PRERELEASE}" = "true" ]; then
+            GH_ARGS+=(--prerelease --latest=false)
+          else
+            GH_ARGS+=(--latest)
+          fi
+          if [ -n "${CHANGELOG_FILE}" ] && [ -f "${CHANGELOG_FILE}" ]; then
+            NOTES=$(printf '### Changelog\n\n%s\n' "$(cat "${CHANGELOG_FILE}")")
+            GH_ARGS+=(--notes "${NOTES}")
+          fi
+          gh "${GH_ARGS[@]}" dist/*

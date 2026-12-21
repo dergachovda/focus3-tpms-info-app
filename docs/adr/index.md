@@ -13,3 +13,4 @@ Index of architectural decisions recorded for this project.
 | 0007 | accepted | Monotonic OBD Log IDs, Smart Follow Scroll, and Copy Support | none | [0007-obd-log-scroll-usability.md](0007-obd-log-scroll-usability.md) |
 | 0008 | accepted | Git Branching Workflow and Release Versioning Convention | minor | [0008-git-workflow-and-release-versioning.md](0008-git-workflow-and-release-versioning.md) |
 | 0009 | accepted | Inline Branching and Release Workflow Runbooks in AGENTS.md | none | [0009-agents-branching-release-workflows.md](0009-agents-branching-release-workflows.md) |
+| 0010 | accepted | Immutable-Release-Safe CI APK Builds and Optional Signing | none | [0010-ci-release-apk-builds.md](0010-ci-release-apk-builds.md) |
