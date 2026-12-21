@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,15 +28,23 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,6 +70,7 @@ import io.github.dergachovda.focus3tpms.ui.ConnectionStatus
 import io.github.dergachovda.focus3tpms.ui.TpmsUiState
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val IpcBlack = Color(0xFF000000)
 private val IpcDeepBlue = Color(0xFF041438)
@@ -85,6 +96,7 @@ fun CarTpmsDashboard(
     state: TpmsUiState,
     onOpenMenu: () -> Unit,
     onOpenAdapterPicker: () -> Unit,
+    onRetryConnection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -96,6 +108,29 @@ fun CarTpmsDashboard(
             view.keepScreenOn = false
         }
     }
+
+    var nowMillis by remember(state.snapshot.updatedAtMillis) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(state.snapshot.updatedAtMillis) {
+        if (state.snapshot.updatedAtMillis > 0L) {
+            nowMillis = System.currentTimeMillis()
+            while (true) {
+                delay(1_000L)
+                nowMillis = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val hasReadings = state.snapshot.updatedAtMillis > 0L
+    val staleAfterMillis = maxOf(15_000L, state.settings.pollingIntervalMillis * 3)
+    val isStale = hasReadings && state.snapshot.isStale(nowMillis, staleAfterMillis)
+    val ageSeconds = if (hasReadings) {
+        ((nowMillis - state.snapshot.updatedAtMillis) / 1_000L).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val isDimmed = hasReadings && (isStale || state.connectionStatus != ConnectionStatus.CONNECTED)
 
     val backgroundBrush = Brush.verticalGradient(
         colorStops = arrayOf(
@@ -169,6 +204,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = true,
                             pressureFontSize = pressureFontSize,
+                            isDimmed = isDimmed,
                         )
                     },
                     rearContent = {
@@ -178,6 +214,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = true,
                             pressureFontSize = pressureFontSize,
+                            isDimmed = isDimmed,
                         )
                     },
                     modifier = Modifier
@@ -207,6 +244,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = false,
                             pressureFontSize = pressureFontSize,
+                            isDimmed = isDimmed,
                         )
                     },
                     rearContent = {
@@ -216,6 +254,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = false,
                             pressureFontSize = pressureFontSize,
+                            isDimmed = isDimmed,
                         )
                     },
                     modifier = Modifier
@@ -225,18 +264,154 @@ fun CarTpmsDashboard(
             }
         }
 
-        // Compact bottom status strip
-        Text(
-            text = state.statusMessage,
-            style = MaterialTheme.typography.labelMedium,
-            color = StatusNoDataColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+        // Bottom status / action strip
+        DashboardStatusStrip(
+            state = state,
+            hasReadings = hasReadings,
+            isStale = isStale,
+            ageSeconds = ageSeconds,
+            onOpenAdapterPicker = onOpenAdapterPicker,
+            onRetryConnection = onRetryConnection,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         )
+    }
+}
+
+@Composable
+private fun DashboardStatusStrip(
+    state: TpmsUiState,
+    hasReadings: Boolean,
+    isStale: Boolean,
+    ageSeconds: Long,
+    onOpenAdapterPicker: () -> Unit,
+    onRetryConnection: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        when (state.connectionStatus) {
+            ConnectionStatus.DISCONNECTED -> {
+                val actionLabel = if (state.canRetry && state.lastAdapterName != null) {
+                    "Reconnect ${state.lastAdapterName}"
+                } else {
+                    "Tap to connect adapter"
+                }
+                val actionClick = if (state.canRetry) onRetryConnection else onOpenAdapterPicker
+                Surface(
+                    color = Color.White.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clickable(onClick = actionClick),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    )
+                }
+            }
+
+            ConnectionStatus.CONNECTING -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = StatusWarningColor,
+                    )
+                    Text(
+                        text = "Connecting to ${state.activeAdapterName ?: "adapter"}...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StatusWarningColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            ConnectionStatus.CONNECTED -> {
+                val (text, color) = when {
+                    !hasReadings -> "Connected • waiting for data..." to StatusNoDataColor
+                    isStale -> "Stale • ${ageSeconds}s ago" to StatusWarningColor
+                    else -> "Live • updated ${ageSeconds}s ago" to StatusNoDataColor
+                }
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+
+            ConnectionStatus.ERROR -> {
+                Surface(
+                    color = StatusLowColor.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StatusLowColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Error,
+                            contentDescription = "Connection error",
+                            tint = StatusLowColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = state.statusMessage,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.canRetry) {
+                            TextButton(
+                                onClick = onRetryConnection,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = onOpenAdapterPicker,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "Adapters",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -343,11 +518,23 @@ private fun CompactWheelValue(
     state: TpmsUiState,
     alignEnd: Boolean,
     pressureFontSize: TextUnit,
+    isDimmed: Boolean = false,
 ) {
     val status = reading?.status(state.settings.thresholds) ?: PressureStatus.NO_DATA
     val valueColor = status.displayColor()
     val unit = state.settings.unit
     val valueText = formatPressure(reading?.pressureIn(unit), unit)
+    val isSleepingOrNoData = state.connectionStatus == ConnectionStatus.CONNECTED && reading?.error != null
+    val subLabel = if (isSleepingOrNoData) {
+        if (reading.error?.contains("NO DATA", ignoreCase = true) == true) "Asleep" else "No data"
+    } else {
+        unit.label.lowercase(Locale.US)
+    }
+    val subLabelColor = when {
+        isSleepingOrNoData -> StatusNoDataColor
+        status == PressureStatus.NORMAL || status == PressureStatus.NO_DATA -> StatusNoDataColor
+        else -> valueColor.copy(alpha = 0.9f)
+    }
     val statusIcon = when (status) {
         PressureStatus.WARNING -> Icons.Filled.Warning to "Warning pressure"
         PressureStatus.LOW -> Icons.Filled.Error to "Low pressure"
@@ -356,6 +543,7 @@ private fun CompactWheelValue(
     }
 
     Column(
+        modifier = Modifier.alpha(if (isDimmed) 0.45f else 1f),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
     ) {
         Row(
@@ -397,13 +585,9 @@ private fun CompactWheelValue(
             style = TextStyle(fontFeatureSettings = "tnum"),
         )
         Text(
-            text = unit.label.lowercase(Locale.US),
+            text = subLabel,
             fontSize = 11.sp,
-            color = if (status == PressureStatus.NORMAL || status == PressureStatus.NO_DATA) {
-                StatusNoDataColor
-            } else {
-                valueColor.copy(alpha = 0.9f)
-            },
+            color = subLabelColor,
             textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
         )
     }

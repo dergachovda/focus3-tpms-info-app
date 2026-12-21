@@ -45,6 +45,8 @@ data class TpmsUiState(
     val activeTab: AppTab = AppTab.DASHBOARD,
     val connectionStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val activeAdapterName: String? = null,
+    val lastAdapterName: String? = null,
+    val canRetry: Boolean = false,
     val isMockMode: Boolean = false,
     val mockScenario: MockScenario = MockScenario.NORMAL,
     val statusMessage: String = "Select Mock mode or a paired ELM327 adapter",

@@ -36,8 +36,14 @@ class TpmsViewModel(
     )
     val uiState: StateFlow<TpmsUiState> = _uiState.asStateFlow()
 
+    private sealed interface ConnectionTarget {
+        data class Mock(val scenario: MockScenario) : ConnectionTarget
+        data class Bluetooth(val device: BluetoothDevice, val displayName: String) : ConnectionTarget
+        data class Direct(val transport: ObdTransport, val isMock: Boolean) : ConnectionTarget
+    }
+
     private var activeTransport: ObdTransport? = null
-    private var lastBluetoothDevice: Pair<BluetoothDevice, String>? = null
+    private var lastConnectionTarget: ConnectionTarget? = null
     private var pollingJob: Job? = null
     private var nextLogId: Long = 1L
 
@@ -100,11 +106,11 @@ class TpmsViewModel(
         if (state.isMockMode) {
             connectMock(state.mockScenario)
         } else {
-            val btDevice = lastBluetoothDevice
-            val currentTransport = activeTransport
-            when {
-                btDevice != null -> connectBluetoothDevice(btDevice.first, btDevice.second)
-                currentTransport != null -> startSession(transport = currentTransport, isMock = false)
+            when (val target = lastConnectionTarget) {
+                is ConnectionTarget.Mock -> connectMock(target.scenario)
+                is ConnectionTarget.Bluetooth -> connectBluetoothDevice(target.device, target.displayName)
+                is ConnectionTarget.Direct -> startSession(transport = target.transport, isMock = target.isMock)
+                null -> activeTransport?.let { startSession(transport = it, isMock = false) }
             }
         }
     }
@@ -134,26 +140,40 @@ class TpmsViewModel(
                 Wheel.REAR_LEFT to 2.18,
             )
         }
-        lastBluetoothDevice = null
+        lastConnectionTarget = ConnectionTarget.Mock(scenario)
         val transport = MockObdTransport(
             wheelPressuresBar = pressures,
             responseDelayMillis = 40L,
             enableDrift = true,
         )
         _uiState.update { it.copy(mockScenario = scenario) }
-        startSession(transport = transport, isMock = true)
+        startSessionInternal(transport = transport, isMock = true)
     }
 
     fun connectBluetoothDevice(device: BluetoothDevice, displayName: String) {
-        lastBluetoothDevice = device to displayName
+        lastConnectionTarget = ConnectionTarget.Bluetooth(device, displayName)
         val transport = BluetoothClassicTransport(
             device = device,
             deviceDisplayName = displayName,
         )
-        startSession(transport = transport, isMock = false)
+        startSessionInternal(transport = transport, isMock = false)
+    }
+
+    fun retryLastConnection() {
+        when (val target = lastConnectionTarget) {
+            is ConnectionTarget.Mock -> connectMock(target.scenario)
+            is ConnectionTarget.Bluetooth -> connectBluetoothDevice(target.device, target.displayName)
+            is ConnectionTarget.Direct -> startSession(transport = target.transport, isMock = target.isMock)
+            null -> Unit
+        }
     }
 
     fun startSession(transport: ObdTransport, isMock: Boolean) {
+        lastConnectionTarget = ConnectionTarget.Direct(transport, isMock)
+        startSessionInternal(transport = transport, isMock = isMock)
+    }
+
+    private fun startSessionInternal(transport: ObdTransport, isMock: Boolean) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch(ioDispatcher) {
             runCatching { activeTransport?.disconnect() }
@@ -163,6 +183,8 @@ class TpmsViewModel(
                 it.copy(
                     connectionStatus = ConnectionStatus.CONNECTING,
                     activeAdapterName = transport.name,
+                    lastAdapterName = transport.name,
+                    canRetry = lastConnectionTarget != null,
                     isMockMode = isMock,
                     statusMessage = "Connecting to ${transport.name}...",
                 )
@@ -218,7 +240,6 @@ class TpmsViewModel(
         pollingJob = null
         val transportToClose = activeTransport
         activeTransport = null
-        lastBluetoothDevice = null
 
         viewModelScope.launch(ioDispatcher) {
             runCatching { transportToClose?.disconnect() }

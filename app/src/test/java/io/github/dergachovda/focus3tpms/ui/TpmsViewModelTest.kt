@@ -3,10 +3,13 @@ package io.github.dergachovda.focus3tpms.ui
 import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
+import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
+import io.github.dergachovda.focus3tpms.transport.ObdTransport
+import io.github.dergachovda.focus3tpms.transport.ObdTransportException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -205,5 +208,120 @@ class TpmsViewModelTest {
         viewModel.resetDefaults()
         assertTrue(viewModel.uiState.value.settings.keepScreenOnWhenConnected)
         assertTrue(repository.load().keepScreenOnWhenConnected)
+    }
+
+    @Test
+    fun `retryLastConnection preserves error statusMessage and reconnects on retry`() = runTest(testDispatcher) {
+        val delegate = MockObdTransport(
+            responseDelayMillis = 0L,
+            enableDrift = false,
+        )
+        var shouldFail = true
+        val flakyTransport = object : ObdTransport {
+            override val name: String = "vLinker FD+"
+            override val isConnected: Boolean
+                get() = delegate.isConnected
+
+            override suspend fun connect() {
+                if (shouldFail) {
+                    throw ObdTransportException("RFCOMM socket timeout")
+                }
+                delegate.connect()
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String =
+                delegate.sendCommand(command, timeoutMillis)
+
+            override suspend fun disconnect() {
+                delegate.disconnect()
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+        )
+
+        try {
+            assertFalse(viewModel.uiState.value.canRetry)
+
+            viewModel.startSession(transport = flakyTransport, isMock = false)
+            runCurrent()
+
+            val errorState = viewModel.uiState.value
+            assertEquals(ConnectionStatus.ERROR, errorState.connectionStatus)
+            assertEquals("RFCOMM socket timeout", errorState.statusMessage)
+            assertTrue(errorState.canRetry)
+            assertEquals("vLinker FD+", errorState.lastAdapterName)
+
+            shouldFail = false
+            viewModel.retryLastConnection()
+            runCurrent()
+
+            val connectedState = viewModel.uiState.value
+            assertEquals(ConnectionStatus.CONNECTED, connectedState.connectionStatus)
+            assertTrue(connectedState.canRetry)
+            assertEquals("vLinker FD+", connectedState.activeAdapterName)
+            assertEquals(2.20, connectedState.snapshot[Wheel.FRONT_LEFT]?.pressureBar ?: 0.0, 0.05)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+
+        val disconnectedState = viewModel.uiState.value
+        assertEquals(ConnectionStatus.DISCONNECTED, disconnectedState.connectionStatus)
+        assertTrue(disconnectedState.canRetry)
+        assertEquals("vLinker FD+", disconnectedState.lastAdapterName)
+    }
+
+    @Test
+    fun `retryLastConnection reconnects last mock scenario after disconnect`() = runTest(testDispatcher) {
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+        )
+
+        try {
+            viewModel.connectMock(MockScenario.LOW_REAR_RIGHT)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+            assertEquals(ConnectionStatus.DISCONNECTED, viewModel.uiState.value.connectionStatus)
+            assertTrue(viewModel.uiState.value.canRetry)
+
+            viewModel.retryLastConnection()
+            advanceTimeBy(1_000L)
+            runCurrent()
+
+            val reconnected = viewModel.uiState.value
+            assertEquals(ConnectionStatus.CONNECTED, reconnected.connectionStatus)
+            assertTrue(reconnected.isMockMode)
+            assertEquals(MockScenario.LOW_REAR_RIGHT, reconnected.mockScenario)
+            assertEquals(1.75, reconnected.snapshot[Wheel.REAR_RIGHT]?.pressureBar ?: 0.0, 0.05)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `TpmsSnapshot isStale respects dynamic polling threshold`() {
+        val snapshot = TpmsSnapshot.empty(nowMillis = 10_000L)
+
+        val defaultThreshold = maxOf(15_000L, 2_000L * 3)
+        assertEquals(15_000L, defaultThreshold)
+        assertFalse(snapshot.isStale(nowMillis = 25_000L, staleAfterMillis = defaultThreshold))
+        assertTrue(snapshot.isStale(nowMillis = 25_001L, staleAfterMillis = defaultThreshold))
+
+        val slowPollingThreshold = maxOf(15_000L, 10_000L * 3)
+        assertEquals(30_000L, slowPollingThreshold)
+        assertFalse(snapshot.isStale(nowMillis = 40_000L, staleAfterMillis = slowPollingThreshold))
+        assertTrue(snapshot.isStale(nowMillis = 40_001L, staleAfterMillis = slowPollingThreshold))
     }
 }

@@ -5,6 +5,7 @@ Index of architectural decisions recorded for this project.
 | ID | Status | Title | Spec Impact | File |
 |---|---|---|---|---|
 | 0002 | accepted | Adaptive Dashboard Layout, Axle Alignment, and Keep-Screen-On | none | [0002-dashboard-adaptive-layout-ergonomics.md](0002-dashboard-adaptive-layout-ergonomics.md) |
+| 0003 | accepted | Dashboard Connection Status, Stale Data, and One-Tap Retry | none | [0003-dashboard-connection-stale-feedback.md](0003-dashboard-connection-stale-feedback.md) |
 | 0005 | accepted | Back Navigation, Dark Launch Theme, and Focus 3 Dark Palette | none | [0005-navigation-back-dark-theme-polish.md](0005-navigation-back-dark-theme-polish.md) |
 | 0006 | accepted | SharedPreferences Settings Persistence and Unit-Aware Validation | none | [0006-settings-persistence-validation.md](0006-settings-persistence-validation.md) |
 | 0007 | accepted | Monotonic OBD Log IDs, Smart Follow Scroll, and Copy Support | none | [0007-obd-log-scroll-usability.md](0007-obd-log-scroll-usability.md) |

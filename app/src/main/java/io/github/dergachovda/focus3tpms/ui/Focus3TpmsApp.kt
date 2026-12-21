@@ -107,6 +107,7 @@ fun Focus3TpmsApp(
                 state = state,
                 onOpenMenu = { scope.launch { drawerState.open() } },
                 onOpenAdapterPicker = { viewModel.selectTab(AppTab.ADAPTER) },
+                onRetryConnection = viewModel::retryLastConnection,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
