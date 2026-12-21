@@ -6,3 +6,4 @@ Index of architectural decisions recorded for this project.
 |---|---|---|---|---|
 | 0005 | accepted | Back Navigation, Dark Launch Theme, and Focus 3 Dark Palette | none | [0005-navigation-back-dark-theme-polish.md](0005-navigation-back-dark-theme-polish.md) |
 | 0006 | accepted | SharedPreferences Settings Persistence and Unit-Aware Validation | none | [0006-settings-persistence-validation.md](0006-settings-persistence-validation.md) |
+| 0007 | accepted | Monotonic OBD Log IDs, Smart Follow Scroll, and Copy Support | none | [0007-obd-log-scroll-usability.md](0007-obd-log-scroll-usability.md) |

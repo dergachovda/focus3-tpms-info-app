@@ -113,6 +113,7 @@ data class ObdLogEntry(
     val timestampMillis: Long,
     val direction: Direction,
     val payload: String,
+    val id: Long = 0L,
 ) {
     enum class Direction {
         TX,

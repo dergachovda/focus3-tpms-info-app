@@ -39,6 +39,7 @@ class TpmsViewModel(
     private var activeTransport: ObdTransport? = null
     private var lastBluetoothDevice: Pair<BluetoothDevice, String>? = null
     private var pollingJob: Job? = null
+    private var nextLogId: Long = 1L
 
     private inline fun updateSettings(transform: (TpmsSettings) -> TpmsSettings) {
         var updatedSettings: TpmsSettings? = null
@@ -239,9 +240,11 @@ class TpmsViewModel(
         _uiState.update { it.copy(logs = emptyList()) }
     }
 
+    @Synchronized
     private fun appendLog(entry: ObdLogEntry) {
+        val assigned = entry.copy(id = nextLogId++)
         _uiState.update { state ->
-            val updated = (state.logs + entry).takeLast(MAX_LOG_ENTRIES)
+            val updated = (state.logs + assigned).takeLast(MAX_LOG_ENTRIES)
             state.copy(logs = updated)
         }
     }

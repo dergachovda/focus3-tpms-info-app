@@ -152,4 +152,34 @@ class TpmsViewModelTest {
             runCurrent()
         }
     }
+
+    @Test
+    fun `obd log entry ids increment monotonically past 200-entry rolling cap`() = runTest(testDispatcher) {
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+        )
+        val mockTransport = MockObdTransport(
+            responseDelayMillis = 0L,
+            enableDrift = false,
+        )
+
+        try {
+            viewModel.startSession(transport = mockTransport, isMock = true)
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            val logs = viewModel.uiState.value.logs
+            assertEquals(200, logs.size)
+            assertTrue("Expected oldest retained log id > 1 after rolling eviction", logs.first().id > 1L)
+            assertTrue("Expected newest log id > 200", logs.last().id > 200L)
+            logs.zipWithNext { prev, next ->
+                assertTrue("Expected strictly increasing log ids: ${prev.id} -> ${next.id}", next.id > prev.id)
+            }
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
 }
