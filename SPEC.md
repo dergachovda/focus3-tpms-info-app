@@ -2,7 +2,7 @@
 
 **Repository:** `focus3-tpms-info-app`
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v0.1.0dev2` pre-release published on `develop` — pre-validation UI/logging polish complete (ADRs 0001–0007), awaiting Step 5 (in-car validation on Ford Focus 3)
+**Status:** `v0.1.0dev3` pre-release published on `develop` — pre-validation UI/logging polish complete (ADRs 0001–0007), awaiting Step 5 (in-car validation on Ford Focus 3)
 **Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---
