@@ -14,3 +14,7 @@ Index of architectural decisions recorded for this project.
 | 0008 | accepted | Git Branching Workflow and Release Versioning Convention | minor | [0008-git-workflow-and-release-versioning.md](0008-git-workflow-and-release-versioning.md) |
 | 0009 | accepted | Inline Branching and Release Workflow Runbooks in AGENTS.md | none | [0009-agents-branching-release-workflows.md](0009-agents-branching-release-workflows.md) |
 | 0010 | accepted | Immutable-Release-Safe CI APK Builds and Optional Signing | none | [0010-ci-release-apk-builds.md](0010-ci-release-apk-builds.md) |
+| 0011 | accepted | Configure Release Keystore and GitHub Secrets for Signed CI Release APKs | none | [0011-configure-ci-release-signing.md](0011-configure-ci-release-signing.md) |
+| 0012 | accepted | Transient CAN Error Retry, Command Pacing, and Wheel Reading Hold | none | [0012-transient-can-error-resilience.md](0012-transient-can-error-resilience.md) |
+| 0013 | accepted | Adapter Power-Loss Detection, Disconnect Propagation, and Read Timeouts | none | [0013-adapter-disconnect-detection.md](0013-adapter-disconnect-detection.md) |
+| 0014 | accepted | App Telemetry Logging, Lifecycle State Transitions, and Chronological Log Ordering | none | [0014-app-telemetry-ordered-logging.md](0014-app-telemetry-ordered-logging.md) |

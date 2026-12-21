@@ -27,7 +27,17 @@ interface ObdTransport {
     }
 }
 
-class ObdTransportException(
+open class ObdTransportException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
+
+class ObdDisconnectedException(
+    message: String,
+    cause: Throwable? = null,
+) : ObdTransportException(message, cause)
+
+class ObdTimeoutException(
+    message: String,
+    cause: Throwable? = null,
+) : ObdTransportException(message, cause)

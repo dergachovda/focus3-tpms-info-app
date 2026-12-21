@@ -5,6 +5,8 @@ import io.github.dergachovda.focus3tpms.domain.PressureStatus
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
+import io.github.dergachovda.focus3tpms.transport.ObdDisconnectedException
+import io.github.dergachovda.focus3tpms.transport.ObdTransport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,5 +86,149 @@ class Elm327ClientTest {
         assertEquals(PressureStatus.NO_DATA, snapshot[Wheel.FRONT_RIGHT]!!.status())
         assertTrue(snapshot[Wheel.REAR_RIGHT]!!.isAvailable)
         assertTrue(snapshot[Wheel.REAR_LEFT]!!.isAvailable)
+    }
+
+    @Test
+    fun `readAllWheels retries once on transient CAN ERROR and does not retry NO DATA`() = runTest {
+        val sentCommands = mutableListOf<String>()
+        var rfAttempts = 0
+        var lrAttempts = 0
+        val transport = object : ObdTransport {
+            override val name: String = "Flaky CAN"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                sentCommands += command
+                return when (command) {
+                    "ATZ" -> "ELM327 v1.5"
+                    "222813" -> "6228130278"
+                    "222814" -> {
+                        rfAttempts++
+                        if (rfAttempts == 1) "CAN ERROR" else "6228140273"
+                    }
+                    "222815" -> "62281502A0"
+                    "222816" -> {
+                        lrAttempts++
+                        "NO DATA"
+                    }
+                    else -> "OK"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val client = Elm327Client(
+            transport = transport,
+            clock = { 3_000L },
+            interCommandDelayMillis = 0L,
+            transientErrorRetryDelayMillis = 0L,
+        )
+        transport.connect()
+        client.initialize()
+        val snapshot = client.readAllWheels()
+
+        assertEquals(2, rfAttempts)
+        assertEquals(1, lrAttempts)
+        assertTrue(snapshot[Wheel.FRONT_RIGHT]!!.isAvailable)
+        assertFalse(snapshot[Wheel.REAR_LEFT]!!.isAvailable)
+        assertEquals("NO DATA", snapshot[Wheel.REAR_LEFT]!!.error)
+        assertEquals(
+            listOf("222813", "222814", "222814", "222815", "222816"),
+            sentCommands.drop(6),
+        )
+    }
+
+    @Test
+    fun `readAllWheels propagates ObdDisconnectedException immediately without polling remaining wheels`() = runTest {
+        val sentCommands = mutableListOf<String>()
+        val transport = object : ObdTransport {
+            override val name: String = "Dropping BT"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                sentCommands += command
+                return when (command) {
+                    "ATZ" -> "ELM327 v1.5"
+                    "222813" -> "6228130278"
+                    "222814" -> throw ObdDisconnectedException("Bluetooth stream closed")
+                    else -> "OK"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val client = Elm327Client(
+            transport = transport,
+            interCommandDelayMillis = 0L,
+        )
+        transport.connect()
+        client.initialize()
+
+        var caught: ObdDisconnectedException? = null
+        try {
+            client.readAllWheels()
+        } catch (e: ObdDisconnectedException) {
+            caught = e
+        }
+
+        assertNotNull(caught)
+        assertEquals(listOf("222813", "222814"), sentCommands.drop(6))
+    }
+
+    @Test
+    fun `first OBD query uses extended timeout and subsequent queries use default timeout`() = runTest {
+        val recordedTimeouts = mutableListOf<Pair<String, Long>>()
+        val transport = object : ObdTransport {
+            override val name: String = "Timeout Spy"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                recordedTimeouts += command to timeoutMillis
+                return when (command) {
+                    "ATZ" -> "ELM327 v1.5"
+                    "222813" -> "6228130278"
+                    "222814" -> "6228140273"
+                    "222815" -> "62281502A0"
+                    "222816" -> "6228160282"
+                    else -> "OK"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val client = Elm327Client(transport = transport, interCommandDelayMillis = 0L)
+        transport.connect()
+        client.initialize()
+        client.readAllWheels()
+
+        val obdTimeouts = recordedTimeouts.drop(6)
+        assertEquals("222813" to Elm327Client.FIRST_OBD_COMMAND_TIMEOUT_MILLIS, obdTimeouts[0])
+        assertEquals("222814" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[1])
+        assertEquals("222815" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[2])
+        assertEquals("222816" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[3])
     }
 }

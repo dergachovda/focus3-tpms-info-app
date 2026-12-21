@@ -5,12 +5,14 @@ import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
+import io.github.dergachovda.focus3tpms.logging.AppTelemetryInfo
 import io.github.dergachovda.focus3tpms.logging.LocalLogStore
 import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
+import io.github.dergachovda.focus3tpms.transport.ObdDisconnectedException
 import io.github.dergachovda.focus3tpms.transport.ObdTransport
 import io.github.dergachovda.focus3tpms.transport.ObdTransportException
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,7 @@ class TpmsViewModelTest {
 
         try {
             viewModel.startSession(transport = mockTransport, isMock = true)
+            advanceTimeBy(200L)
             runCurrent()
 
             val connectedState = viewModel.uiState.value
@@ -261,6 +264,7 @@ class TpmsViewModelTest {
 
             shouldFail = false
             viewModel.retryLastConnection()
+            advanceTimeBy(200L)
             runCurrent()
 
             val connectedState = viewModel.uiState.value
@@ -498,9 +502,12 @@ class TpmsViewModelTest {
         val mockTransport = MockObdTransport(responseDelayMillis = 0L, enableDrift = false)
         try {
             viewModel.startSession(transport = mockTransport, isMock = true)
+            advanceTimeBy(200L)
             runCurrent()
-            assertTrue(fakeStore.written.isNotEmpty())
-            assertTrue(fakeStore.written.all { (_, includeRaw) -> includeRaw })
+            val sessionWrites = fakeStore.written.dropWhile { (_, includeRaw) -> !includeRaw }
+            assertTrue(sessionWrites.isNotEmpty())
+            assertTrue(sessionWrites.all { (_, includeRaw) -> includeRaw })
+            assertTrue(sessionWrites.any { (entry, _) -> entry.direction == ObdLogEntry.Direction.TX })
             assertEquals(1, viewModel.uiState.value.logStoreStats.fileCount)
 
             val exported = viewModel.exportLogsZip()
@@ -515,6 +522,294 @@ class TpmsViewModelTest {
             viewModel.disconnect()
             advanceTimeBy(100L)
             runCurrent()
+        }
+    }
+
+    @Test
+    fun `transient wheel failure holds previous reading for 2 polls then clears and recovers`() = runTest(testDispatcher) {
+        var nowMillis = 10_000L
+        var pollIndex = 0
+        val transport = object : ObdTransport {
+            override val name: String = "Glitchy ELM"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                if (command == "ATZ") return "ELM327 v1.5"
+                if (command.startsWith("AT")) return "OK"
+                if (command == "222813") pollIndex++
+                val rfFails = pollIndex in 2..4
+                return when (command) {
+                    "222813" -> "6228130278"
+                    "222814" -> if (rfFails) "CAN ERROR" else "6228140273"
+                    "222815" -> "62281502A0"
+                    "222816" -> "6228160282"
+                    else -> "NO DATA"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { nowMillis },
+        )
+
+        try {
+            viewModel.startSession(transport = transport, isMock = false)
+            advanceTimeBy(200L)
+            runCurrent()
+
+            val initialRf = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
+            assertTrue(initialRf.isAvailable)
+            val initialTimestamp = initialRf.timestampMillis
+
+            // Poll 2 (1st consecutive RF failure): held with original timestamp
+            nowMillis += 2_000L
+            advanceTimeBy(2_200L)
+            runCurrent()
+            val held1 = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
+            assertTrue(held1.isAvailable)
+            assertEquals(initialTimestamp, held1.timestampMillis)
+
+            // Poll 3 (2nd consecutive RF failure): still held
+            nowMillis += 2_000L
+            advanceTimeBy(2_200L)
+            runCurrent()
+            val held2 = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
+            assertTrue(held2.isAvailable)
+            assertEquals(initialTimestamp, held2.timestampMillis)
+
+            // Poll 4 (3rd consecutive RF failure): exceeds MAX_TRANSIENT_HOLD_POLLS -> NO_DATA / error
+            nowMillis += 2_000L
+            advanceTimeBy(2_200L)
+            runCurrent()
+            val expired = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
+            assertFalse(expired.isAvailable)
+            assertEquals("CAN ERROR", expired.error)
+
+            // Poll 5: recovers cleanly
+            nowMillis += 2_000L
+            advanceTimeBy(2_200L)
+            runCurrent()
+            val recovered = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
+            assertTrue(recovered.isAvailable)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `when all 4 wheels fail snapshot updatedAtMillis does not advance`() = runTest(testDispatcher) {
+        var nowMillis = 20_000L
+        var pollIndex = 0
+        val transport = object : ObdTransport {
+            override val name: String = "AllFail ELM"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                if (command == "ATZ") return "ELM327 v1.5"
+                if (command.startsWith("AT")) return "OK"
+                if (command == "222813") pollIndex++
+                return if (pollIndex == 1) {
+                    when (command) {
+                        "222813" -> "6228130278"
+                        "222814" -> "6228140273"
+                        "222815" -> "62281502A0"
+                        "222816" -> "6228160282"
+                        else -> "NO DATA"
+                    }
+                } else {
+                    "NO DATA"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { nowMillis },
+        )
+
+        try {
+            viewModel.startSession(transport = transport, isMock = false)
+            advanceTimeBy(200L)
+            runCurrent()
+            val firstUpdatedAt = viewModel.uiState.value.snapshot.updatedAtMillis
+            assertEquals(20_000L, firstUpdatedAt)
+
+            nowMillis = 30_000L
+            advanceTimeBy(2_200L)
+            runCurrent()
+            assertEquals(firstUpdatedAt, viewModel.uiState.value.snapshot.updatedAtMillis)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `mid-session ObdDisconnectedException stops polling transitions to ERROR and preserves snapshot for retry`() = runTest(testDispatcher) {
+        var failAfterPoll1 = true
+        var pollCallsAfterDisconnect = 0
+        var disconnectCount = 0
+        var isPowerCut = false
+
+        val transport = object : ObdTransport {
+            override val name: String = "OBDII"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+                isPowerCut = false
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                if (isPowerCut) {
+                    pollCallsAfterDisconnect++
+                    throw ObdDisconnectedException("Broken pipe")
+                }
+                if (command == "ATZ") return "ELM327 v1.5"
+                if (command.startsWith("AT")) return "OK"
+                if (failAfterPoll1 && command == "222813" && pollCallsAfterDisconnect == 0) {
+                    // First poll succeeds; power is cut before second poll
+                }
+                return when (command) {
+                    "222813" -> "6228130278"
+                    "222814" -> "6228140273"
+                    "222815" -> "62281502A0"
+                    "222816" -> {
+                        if (failAfterPoll1) isPowerCut = true
+                        "6228160282"
+                    }
+                    else -> "NO DATA"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+                disconnectCount++
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 30_000L },
+        )
+
+        try {
+            viewModel.startSession(transport = transport, isMock = false)
+            advanceTimeBy(200L)
+            runCurrent()
+
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+            assertTrue(viewModel.uiState.value.snapshot[Wheel.FRONT_LEFT]!!.isAvailable)
+
+            // Next poll hits ObdDisconnectedException -> immediately stops polling and enters ERROR
+            advanceTimeBy(2_200L)
+            runCurrent()
+
+            val errorState = viewModel.uiState.value
+            assertEquals(ConnectionStatus.ERROR, errorState.connectionStatus)
+            assertNull(errorState.activeAdapterName)
+            assertTrue(errorState.canRetry)
+            assertTrue(errorState.snapshot[Wheel.FRONT_LEFT]!!.isAvailable)
+            assertTrue(disconnectCount >= 1)
+
+            // Advance further time; no additional poll calls should happen on the dead socket
+            val callsAtError = pollCallsAfterDisconnect
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(callsAtError, pollCallsAfterDisconnect)
+
+            // Retry reconnects cleanly
+            failAfterPoll1 = false
+            viewModel.retryLastConnection()
+            advanceTimeBy(200L)
+            runCurrent()
+            assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.connectionStatus)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `startup telemetry settings changes lifecycle transitions and FIFO log ordering are recorded`() = runTest(testDispatcher) {
+        val writtenOrder = mutableListOf<ObdLogEntry>()
+        val spyStore = object : LocalLogStore {
+            override fun write(entry: ObdLogEntry, includeRawTraffic: Boolean) {
+                writtenOrder += entry
+            }
+
+            override fun pruneExpired(retentionDays: Int) = Unit
+            override fun stats(): LogStoreStats = LogStoreStats(fileCount = 1, totalBytes = writtenOrder.size * 32L)
+            override fun clear() {
+                writtenOrder.clear()
+            }
+
+            override fun exportZip(maskMacAddresses: Boolean): File? = null
+        }
+
+        val telemetry = AppTelemetryInfo(
+            appVersionName = "0.1.0dev4",
+            appVersionCode = 4,
+            buildType = "debug",
+            androidRelease = "15",
+            sdkInt = 35,
+            deviceModel = "Google Pixel 8",
+        )
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 1_000L },
+            localLogStore = spyStore,
+            appTelemetry = telemetry,
+        )
+        runCurrent()
+
+        assertTrue(writtenOrder.any { it.payload.contains("App started | app=0.1.0dev4 (4/debug) android=15 (API 35) device=Google Pixel 8") })
+        assertTrue(writtenOrder.any { it.payload.contains("Settings loaded | unit=BAR") })
+
+        viewModel.setPollingInterval(5_000L)
+        val mockTransport = MockObdTransport(responseDelayMillis = 0L, enableDrift = false)
+        try {
+            viewModel.startSession(transport = mockTransport, isMock = true)
+            advanceTimeBy(200L)
+            runCurrent()
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+
+        assertTrue(writtenOrder.any { it.payload.contains("Setting changed | poll=5000ms") })
+        assertTrue(writtenOrder.any { it.payload.contains("State: DISCONNECTED -> CONNECTING") })
+        assertTrue(writtenOrder.any { it.payload.contains("State: CONNECTING -> CONNECTED") })
+        assertTrue(writtenOrder.any { it.payload.contains("First reading | LF=") })
+        assertTrue(writtenOrder.any { it.payload.contains("State: CONNECTED -> DISCONNECTED | reason=user") })
+
+        writtenOrder.zipWithNext { prev, next ->
+            assertTrue("Expected strictly increasing FIFO ids: ${prev.id} -> ${next.id}", next.id > prev.id)
         }
     }
 }

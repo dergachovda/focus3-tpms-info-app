@@ -5,6 +5,7 @@ import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
 import io.github.dergachovda.focus3tpms.domain.WheelReading
 import io.github.dergachovda.focus3tpms.transport.ObdTransport
 import io.github.dergachovda.focus3tpms.transport.ObdTransportException
+import kotlinx.coroutines.delay
 
 /**
  * High-level ELM327 + UDS Mode 22 client for polling Ford Focus 3 TPMS readings.
@@ -15,10 +16,16 @@ class Elm327Client(
     private val protocolCommand: String = DEFAULT_PROTOCOL_COMMAND,
     private val clock: () -> Long = System::currentTimeMillis,
     private val onLog: (ObdLogEntry) -> Unit = {},
+    private val interCommandDelayMillis: Long = DEFAULT_INTER_COMMAND_DELAY_MILLIS,
+    private val transientErrorRetryDelayMillis: Long = DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS,
+    private val maxTransientRetries: Int = DEFAULT_MAX_TRANSIENT_RETRIES,
 ) {
+
+    private var hasCompletedFirstObdQuery: Boolean = false
 
     @Throws(ObdTransportException::class)
     suspend fun initialize(): String {
+        hasCompletedFirstObdQuery = false
         log(ObdLogEntry.Direction.INFO, "Initializing ${transport.name} (header $obdHeader)")
         val adapterId = sendLogged("ATZ", timeoutMillis = RESET_TIMEOUT_MILLIS)
         sendLogged("ATE0")
@@ -29,43 +36,66 @@ class Elm327Client(
         return adapterId
     }
 
+    @Throws(ObdTransportException::class)
     suspend fun readWheel(wheel: Focus3TpmsConfig.Wheel): WheelReading {
-        val timestamp = clock()
-        return try {
-            val raw = sendLogged(wheel.pid)
+        for (attempt in 0..maxTransientRetries) {
+            val timeout = if (!hasCompletedFirstObdQuery) {
+                FIRST_OBD_COMMAND_TIMEOUT_MILLIS
+            } else {
+                ObdTransport.DEFAULT_TIMEOUT_MILLIS
+            }
+            val raw = try {
+                sendLogged(wheel.pid, timeoutMillis = timeout)
+            } catch (e: ObdTransportException) {
+                log(ObdLogEntry.Direction.ERROR, "${wheel.shortName}: ${e.message ?: "Transport error"}")
+                throw e
+            }
+            hasCompletedFirstObdQuery = true
+
             when (val parsed = UdsResponseParser.parseMode22TwoBytePayload(wheel.pid, raw)) {
-                is UdsParseResult.TwoBytePayload -> WheelReading(
-                    wheel = wheel,
-                    byteA = parsed.byteA,
-                    byteB = parsed.byteB,
-                    timestampMillis = timestamp,
-                )
+                is UdsParseResult.TwoBytePayload -> {
+                    if (attempt > 0) {
+                        log(ObdLogEntry.Direction.INFO, "${wheel.shortName}: recovered on retry $attempt")
+                    }
+                    return WheelReading(
+                        wheel = wheel,
+                        byteA = parsed.byteA,
+                        byteB = parsed.byteB,
+                        timestampMillis = clock(),
+                    )
+                }
                 is UdsParseResult.Error -> {
+                    if (attempt < maxTransientRetries && UdsResponseParser.isTransientError(parsed.reason)) {
+                        log(
+                            ObdLogEntry.Direction.INFO,
+                            "${wheel.shortName}: ${parsed.reason} (retrying ${attempt + 1}/$maxTransientRetries)",
+                        )
+                        if (transientErrorRetryDelayMillis > 0L) {
+                            delay(transientErrorRetryDelayMillis)
+                        }
+                        continue
+                    }
                     log(ObdLogEntry.Direction.ERROR, "${wheel.shortName}: ${parsed.reason}")
-                    WheelReading(
+                    return WheelReading(
                         wheel = wheel,
                         byteA = null,
                         byteB = null,
-                        timestampMillis = timestamp,
+                        timestampMillis = clock(),
                         error = parsed.reason,
                     )
                 }
             }
-        } catch (e: ObdTransportException) {
-            log(ObdLogEntry.Direction.ERROR, "${wheel.shortName}: ${e.message}")
-            WheelReading(
-                wheel = wheel,
-                byteA = null,
-                byteB = null,
-                timestampMillis = timestamp,
-                error = e.message ?: "Transport error",
-            )
         }
+        error("Unreachable")
     }
 
+    @Throws(ObdTransportException::class)
     suspend fun readAllWheels(): TpmsSnapshot {
         val results = linkedMapOf<Focus3TpmsConfig.Wheel, WheelReading>()
-        for (wheel in Focus3TpmsConfig.wheelPids) {
+        Focus3TpmsConfig.wheelPids.forEachIndexed { index, wheel ->
+            if (index > 0 && interCommandDelayMillis > 0L) {
+                delay(interCommandDelayMillis)
+            }
             results[wheel] = readWheel(wheel)
         }
         return TpmsSnapshot(
@@ -97,5 +127,9 @@ class Elm327Client(
     companion object {
         const val DEFAULT_PROTOCOL_COMMAND: String = "ATSP0"
         const val RESET_TIMEOUT_MILLIS: Long = 5_000L
+        const val FIRST_OBD_COMMAND_TIMEOUT_MILLIS: Long = 5_000L
+        const val DEFAULT_INTER_COMMAND_DELAY_MILLIS: Long = 25L
+        const val DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS: Long = 60L
+        const val DEFAULT_MAX_TRANSIENT_RETRIES: Int = 1
     }
 }

@@ -40,6 +40,7 @@ private enum class LogFilter(val label: String) {
     ALL("ALL"),
     TX("TX"),
     RX("RX"),
+    INFO("INFO"),
     ERR("ERR"),
 }
 
@@ -61,6 +62,7 @@ fun ObdLogScreen(
             LogFilter.ALL -> logs
             LogFilter.TX -> logs.filter { it.direction == ObdLogEntry.Direction.TX }
             LogFilter.RX -> logs.filter { it.direction == ObdLogEntry.Direction.RX }
+            LogFilter.INFO -> logs.filter { it.direction == ObdLogEntry.Direction.INFO }
             LogFilter.ERR -> logs.filter { it.direction == ObdLogEntry.Direction.ERROR }
         }
     }

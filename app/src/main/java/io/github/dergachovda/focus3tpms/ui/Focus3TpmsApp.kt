@@ -47,7 +47,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.dergachovda.focus3tpms.BuildConfig
 import io.github.dergachovda.focus3tpms.data.SharedPreferencesSettingsRepository
+import io.github.dergachovda.focus3tpms.logging.AppTelemetryInfo
 import io.github.dergachovda.focus3tpms.logging.RotatingFileLogStore
 import io.github.dergachovda.focus3tpms.ui.components.CarTpmsDashboard
 import io.github.dergachovda.focus3tpms.ui.screens.AdapterScreen
@@ -195,6 +197,14 @@ private fun rememberTpmsViewModelFactory(): ViewModelProvider.Factory {
                     localLogStore = RotatingFileLogStore(
                         logDir = File(context.filesDir, "obd_logs"),
                         exportDir = File(context.cacheDir, "shared_logs"),
+                    ),
+                    appTelemetry = AppTelemetryInfo(
+                        appVersionName = BuildConfig.VERSION_NAME,
+                        appVersionCode = BuildConfig.VERSION_CODE,
+                        buildType = BuildConfig.BUILD_TYPE,
+                        androidRelease = Build.VERSION.RELEASE ?: "unknown",
+                        sdkInt = Build.VERSION.SDK_INT,
+                        deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
                     ),
                 ) as T
             }
