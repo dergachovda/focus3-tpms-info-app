@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.dergachovda.focus3tpms"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.0dev3"
+        versionCode = 4
+        versionName = "1.0.0rc1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
