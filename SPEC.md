@@ -115,16 +115,16 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
   - Imported verified Torque Pro config into [`docs/torque-pro-focus3-tpms.csv`](docs/torque-pro-focus3-tpms.csv) (header `726`, PIDs `222813`–`222816`, BAR/PSI/kPa formulas).
   - Confirmed `Focus 3 TPMS`, `io.github.dergachovda.focus3tpms`, `GPL-3.0-or-later`, `minSdk 26` / `targetSdk 37`, Bluetooth Classic (SPP/RFCOMM), and adaptive portrait + landscape UI.
 - [x] **Step 2 — Scaffold Android Project**
-  - Set up Gradle Kotlin DSL project (`settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`), `LICENSE` (GPL-3.0), `README.md`, `.gitignore` (including `.local/`), F-Droid `dependenciesInfo` config, Fastlane metadata skeleton, adaptive icon, Compose `MainActivity`, and `Focus3TpmsConfig` + unit test.
-  - *Remaining environment items:* Generate Gradle wrapper scripts/jar (`gradle wrapper`) and run `./gradlew testDebugUnitTest` once Android SDK + Gradle are available.
+  - Set up Gradle Kotlin DSL project (`settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`), `LICENSE` (GPL-3.0), `README.md`, `.gitignore` (including `.local/`), F-Droid `dependenciesInfo` config, Fastlane metadata skeleton, Gradle wrapper (`9.9.4`), adaptive icon, Compose `MainActivity`, and `Focus3TpmsConfig` + unit test.
 - [x] **Step 3 — Build OBD-II Engine & Mock Simulator**
   - Implemented `domain` models (`TpmsModels.kt`), `ObdTransport`, `MockObdTransport`, `BluetoothClassicTransport`, `UdsResponseParser`, `Elm327Client`, and unit tests (`Focus3TpmsConfigTest`, `UdsResponseParserTest`, `Elm327ClientTest`).
   - Kept `domain`, `transport`, and `obd` decoupled from phone UI for future `:core-obd` extraction.
 - [x] **Step 4 — Build Compose UI**
   - Implemented `TpmsUiState`, `TpmsViewModel`, adaptive portrait/landscape `CarTpmsDashboard` (4-wheel cards + top-down Focus 3 Canvas silhouette), `AdapterScreen` (paired Bluetooth devices, Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` permission handling, offline Mock scenarios), `SettingsScreen`, `ObdLogScreen`, `Focus3TpmsApp` (`NavigationBar` portrait / `NavigationRail` landscape), and `TpmsViewModelTest`.
-- [ ] **Step 5 — In-Car Validation**
+- [ ] **Step 5 — In-Car Validation & UI Polish**
   - Test on real Ford Focus 3 + OBD-II adapter; compare readings side-by-side with Torque Pro.
   - Harden edge cases (ignition off, sleeping TPMS sensors before rolling, reconnect on drop).
+  - Add **"About"** menu item & screen (app version/code from `BuildConfig`, creator info, GitHub repo & GPL-3.0 license, optional IPD reference).
 - [ ] **Step 6 — F-Droid Release**
   - Run F-Droid compliance checks, add screenshots & Fastlane metadata, tag `v0.1.0`, and submit RFP / Merge Request to `fdroid/fdroiddata`.
 - [ ] **Step 7 — Standalone Wear OS App (`:wear`)**

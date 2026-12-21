@@ -9,6 +9,7 @@
 | Document | Purpose |
 |----------|---------|
 | [SPEC.md](SPEC.md) | Full specification, OBD-II/UDS PIDs, architecture, F-Droid checklist, and implementation plan |
+| [docs/adr/index.md](docs/adr/index.md) | Architecture Decision Records (ADRs) index |
 
 ## Hard Constraints (F-Droid Compliance)
 
