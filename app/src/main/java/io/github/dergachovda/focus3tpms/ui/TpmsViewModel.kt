@@ -64,6 +64,10 @@ class TpmsViewModel(
         updateSettings { it.copy(pollingIntervalMillis = clamped) }
     }
 
+    fun setKeepScreenOnWhenConnected(enabled: Boolean) {
+        updateSettings { it.copy(keepScreenOnWhenConnected = enabled) }
+    }
+
     fun updateThresholds(lowBar: Double, warningLowBar: Double, highBar: Double) {
         val valid = runCatching {
             PressureThresholds(lowBar = lowBar, warningLowBar = warningLowBar, highBar = highBar)

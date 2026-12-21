@@ -57,12 +57,18 @@ class SharedPreferencesSettingsRepository(
             ?.ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
             ?: defaults.protocolCommand
 
+        val keepScreenOnWhenConnected = prefs.getBoolean(
+            KEY_KEEP_SCREEN_ON_WHEN_CONNECTED,
+            defaults.keepScreenOnWhenConnected,
+        )
+
         return TpmsSettings(
             unit = unit,
             thresholds = thresholds,
             pollingIntervalMillis = pollingIntervalMillis,
             obdHeader = obdHeader,
             protocolCommand = protocolCommand,
+            keepScreenOnWhenConnected = keepScreenOnWhenConnected,
         )
     }
 
@@ -75,6 +81,7 @@ class SharedPreferencesSettingsRepository(
             .putString(KEY_THRESHOLD_HIGH_BAR, settings.thresholds.highBar.toString())
             .putString(KEY_OBD_HEADER, settings.obdHeader)
             .putString(KEY_PROTOCOL_COMMAND, settings.protocolCommand)
+            .putBoolean(KEY_KEEP_SCREEN_ON_WHEN_CONNECTED, settings.keepScreenOnWhenConnected)
             .apply()
     }
 
@@ -100,5 +107,6 @@ class SharedPreferencesSettingsRepository(
         private const val KEY_THRESHOLD_HIGH_BAR = "threshold_high_bar"
         private const val KEY_OBD_HEADER = "obd_header"
         private const val KEY_PROTOCOL_COMMAND = "protocol_command"
+        private const val KEY_KEEP_SCREEN_ON_WHEN_CONNECTED = "keep_screen_on_when_connected"
     }
 }

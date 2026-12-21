@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -144,6 +145,7 @@ fun SettingsScreen(
     isConnected: Boolean = false,
     onUnitSelected: (PressureUnit) -> Unit,
     onPollingIntervalSelected: (Long) -> Unit,
+    onKeepScreenOnChanged: (Boolean) -> Unit = {},
     onThresholdsSaved: (lowBar: Double, warningLowBar: Double, highBar: Double) -> Unit,
     onObdConfigSaved: (header: String, protocol: String) -> Unit,
     onObdConfigSaveAndReconnect: (header: String, protocol: String) -> Unit = { header, protocol ->
@@ -233,6 +235,38 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Keep Screen On",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Prevent screen sleep while connected to OBD-II",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.keepScreenOnWhenConnected,
+                        onCheckedChange = onKeepScreenOnChanged,
+                    )
                 }
             }
 

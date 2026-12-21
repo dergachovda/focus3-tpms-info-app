@@ -38,6 +38,7 @@ data class TpmsSettings(
     val pollingIntervalMillis: Long = 2_000L,
     val obdHeader: String = Focus3TpmsConfig.OBD_HEADER,
     val protocolCommand: String = Elm327Client.DEFAULT_PROTOCOL_COMMAND,
+    val keepScreenOnWhenConnected: Boolean = true,
 )
 
 data class TpmsUiState(

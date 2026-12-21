@@ -145,6 +145,7 @@ fun Focus3TpmsApp(
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         onUnitSelected = viewModel::setUnit,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
+                        onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
                         onThresholdsSaved = viewModel::updateThresholds,
                         onObdConfigSaved = viewModel::updateObdConfig,
                         onObdConfigSaveAndReconnect = viewModel::saveObdConfigAndReconnect,

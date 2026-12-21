@@ -182,4 +182,28 @@ class TpmsViewModelTest {
             runCurrent()
         }
     }
+
+    @Test
+    fun `keepScreenOnWhenConnected loads, toggles, persists, and resets to default`() = runTest(testDispatcher) {
+        val repository = InMemorySettingsRepository(
+            TpmsSettings(keepScreenOnWhenConnected = false),
+        )
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            settingsRepository = repository,
+        )
+
+        assertFalse(viewModel.uiState.value.settings.keepScreenOnWhenConnected)
+
+        viewModel.setKeepScreenOnWhenConnected(true)
+        assertTrue(viewModel.uiState.value.settings.keepScreenOnWhenConnected)
+        assertTrue(repository.load().keepScreenOnWhenConnected)
+
+        viewModel.setKeepScreenOnWhenConnected(false)
+        assertFalse(repository.load().keepScreenOnWhenConnected)
+
+        viewModel.resetDefaults()
+        assertTrue(viewModel.uiState.value.settings.keepScreenOnWhenConnected)
+        assertTrue(repository.load().keepScreenOnWhenConnected)
+    }
 }
