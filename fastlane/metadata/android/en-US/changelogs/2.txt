@@ -1,6 +1,6 @@
 * 0.1.0dev2: pre-validation UI, persistence, and diagnostics polish.
-* Adaptive portrait/landscape axle-aligned dashboard with keep-screen-on while connected.
-* Live freshness indicator, stale dimming, asleep/no-data labels, and one-tap Retry.
-* Bluetooth adapters prioritized first with Bluetooth-off handling and opt-in quick reconnect.
+* Adaptive portrait/landscape axle-aligned dashboard with keep-screen-on.
+* Live freshness indicator, stale dimming, asleep/no-data states, and Retry.
+* Bluetooth adapters listed first, BT-off handling, and opt-in quick reconnect.
 * Dark launch theme, Focus 3 slate/cyan palette, and system Back navigation.
-* Persisted unit-aware settings, smart-follow OBD log with filters/copy, and rotating file logs with .zip export.
+* Persisted unit-aware settings, OBD log filters/copy, and rotating log .zip export.
