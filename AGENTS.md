@@ -27,5 +27,16 @@
 
 ## Git Rules
 
+- **Branching Model:**
+  - `main`: stable releases only (`vX.Y.Z`).
+  - `develop`: default working / integration branch (`vX.Y.ZdevN`).
+  - `feature/*`: branched from `develop` and merged back into `develop` via **squash merge**.
+  - `release-v<major>` (e.g., `release-v0`): long-lived major release stabilization & maintenance branch promoted from `develop` via **merge commit (`--no-ff`)**, hosting release candidates (`vX.Y.ZrcN`) and promoted to `main` via **merge commit (`--no-ff`)**.
+  - `hotfix/*`: urgent fixes branched from `release-v<major>`, merged back into `release-v<major>` via **squash merge**, promoted `release-v<major> -> main` via **merge commit (`--no-ff`)**, and back-merged `release-v<major> -> develop` via **merge commit (`--no-ff`)** so `develop` does not regress.
+- **Release & Pre-Release Versioning:**
+  - Stable release: `X.Y.Z` / Git tag `vX.Y.Z` (tagged on `main`).
+  - Dev / Beta build: `X.Y.ZdevN` / Git tag `vX.Y.ZdevN` (tagged on `develop`).
+  - Release Candidate: `X.Y.ZrcN` / Git tag `vX.Y.ZrcN` (tagged on `release-v<major>`).
+  - `versionName` in `app/build.gradle.kts` must match the tag without the leading `v`; `versionCode` must strictly increase on every release/pre-release; add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 - Do not commit or push without explicit user approval.
 - Keep commits small, focused, and buildable.
