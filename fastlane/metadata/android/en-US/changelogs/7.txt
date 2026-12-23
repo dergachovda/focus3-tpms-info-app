@@ -1,0 +1,4 @@
+- Configurable pressure text size presets (Compact, Standard, Large, Extra Large)
+- Selectable dashboard background themes (IPC Blue, Pure Black AMOLED, Graphite, Red Glow, Emerald Glow)
+- Selectable Focus 3 car silhouette paint colors with live preview in Settings
+- Right-aligned menu drawer and focus/selection restoration on back-navigation

@@ -101,6 +101,49 @@ class TpmsViewModel(
         }
     }
 
+    fun exitSettingsToDashboard() {
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.DASHBOARD,
+                openedFromMenu = false,
+            )
+        }
+    }
+
+    fun applySettings(updated: TpmsSettings, reconnectIfObdChanged: Boolean = true) {
+        val previous = _uiState.value.settings
+        val cleanHeader = updated.obdHeader.trim().uppercase().ifEmpty { Focus3TpmsConfig.OBD_HEADER }
+        val cleanProtocol = updated.protocolCommand.trim().uppercase()
+            .ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
+        val clampedPolling = TpmsSettings.clampPollingInterval(updated.pollingIntervalMillis)
+        val clampedRetention = updated.logRetentionDays.coerceIn(
+            AppConfig.logging.retentionMinDays,
+            AppConfig.logging.retentionMaxDays,
+        )
+        val normalized = updated.copy(
+            pollingIntervalMillis = clampedPolling,
+            obdHeader = cleanHeader,
+            protocolCommand = cleanProtocol,
+            logRetentionDays = clampedRetention,
+        )
+        updateSettings { normalized }
+        logInfo("Settings applied | ${formatSettingsSummary(normalized)}")
+
+        if (clampedPolling != previous.pollingIntervalMillis) {
+            pollingIntervalChangedChannel.trySend(Unit)
+        }
+        if (clampedRetention != previous.logRetentionDays) {
+            viewModelScope.launch(ioDispatcher) {
+                localLogStore.pruneExpired(clampedRetention)
+                refreshLogStoreStats()
+            }
+        }
+        val obdChanged = cleanHeader != previous.obdHeader || cleanProtocol != previous.protocolCommand
+        if (reconnectIfObdChanged && obdChanged) {
+            reconnectIfActiveSession()
+        }
+    }
+
     fun navigateBackToDashboard(): Boolean {
         val shouldReopenMenu = _uiState.value.openedFromMenu
         _uiState.update {
@@ -123,6 +166,21 @@ class TpmsViewModel(
     fun setUnit(unit: PressureUnit) {
         updateSettings { it.copy(unit = unit) }
         logInfo("Setting changed | unit=${unit.label}")
+    }
+
+    fun setPressureTextSize(size: PressureTextSize) {
+        updateSettings { it.copy(pressureTextSize = size) }
+        logInfo("Setting changed | textSize=${size.name}")
+    }
+
+    fun setDashboardBackground(style: DashboardBackgroundStyle) {
+        updateSettings { it.copy(dashboardBackground = style) }
+        logInfo("Setting changed | bg=${style.name}")
+    }
+
+    fun setCarColor(color: CarSilhouetteColor) {
+        updateSettings { it.copy(carColor = color) }
+        logInfo("Setting changed | carColor=${color.name}")
     }
 
     fun setPollingInterval(intervalMillis: Long) {
@@ -210,6 +268,10 @@ class TpmsViewModel(
 
     fun saveObdConfigAndReconnect(header: String, protocolCommand: String) {
         updateObdConfig(header, protocolCommand)
+        reconnectIfActiveSession()
+    }
+
+    private fun reconnectIfActiveSession() {
         val state = _uiState.value
         val isActiveSession = state.connectionStatus == ConnectionStatus.CONNECTED ||
             state.connectionStatus == ConnectionStatus.CONNECTING
@@ -590,7 +652,9 @@ class TpmsViewModel(
     }
 
     private fun formatSettingsSummary(settings: TpmsSettings): String =
-        "unit=${settings.unit.label} poll=${settings.pollingIntervalMillis}ms " +
+        "unit=${settings.unit.label} textSize=${settings.pressureTextSize.name} " +
+            "bg=${settings.dashboardBackground.name} carColor=${settings.carColor.name} " +
+            "poll=${settings.pollingIntervalMillis}ms " +
             "header=${settings.obdHeader} proto=${settings.protocolCommand} " +
             "keepScreenOn=${settings.keepScreenOnWhenConnected} autoConnect=${settings.autoConnectLastAdapter} " +
             "debugLog=${settings.debugLoggingEnabled} retention=${settings.logRetentionDays}d " +
