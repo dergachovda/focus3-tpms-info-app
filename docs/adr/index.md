@@ -21,6 +21,7 @@ Index of architectural decisions recorded for this project.
 | 0015 | accepted | Return to Navigation Drawer on Back from Menu-Opened Screens | none | [0015-menu-back-navigation.md](0015-menu-back-navigation.md) |
 | 0017 | accepted | Update Polling Interval Presets to 3s, 5s, 10s, 15s, and 30s | none | [0017-polling-interval-presets.md](0017-polling-interval-presets.md) |
 | 0018 | accepted | Clean App Exit Action and Guaranteed OBD Disconnect on Close | none | [0018-app-exit.md](0018-app-exit.md) |
+| 0022 | accepted | Opt-in GitHub Releases self-updater with F-Droid flavor isolation | none | [0022-optional-self-update.md](0022-optional-self-update.md) |
 | 0023 | accepted | Disable Swipe-to-Open Navigation Drawer (Icon Only) | none | [0023-disable-menu-swipe-gesture.md](0023-disable-menu-swipe-gesture.md) |
 | 0024 | accepted | Clean Echoed ATZ Banner and Tune Transient CAN Retry Backoff | none | [0024-elm327-banner-cleanup-and-retry-backoff.md](0024-elm327-banner-cleanup-and-retry-backoff.md) |
 | 0025 | accepted | Deduplicate Disconnect Errors, Normalize Device Model Telemetry, and Log App Lifecycle | none | [0025-diagnostic-log-dedup-device-and-lifecycle.md](0025-diagnostic-log-dedup-device-and-lifecycle.md) |

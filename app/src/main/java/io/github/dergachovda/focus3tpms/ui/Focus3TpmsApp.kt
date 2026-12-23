@@ -42,6 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +66,7 @@ import io.github.dergachovda.focus3tpms.ui.components.CarTpmsDashboard
 import io.github.dergachovda.focus3tpms.ui.screens.AdapterScreen
 import io.github.dergachovda.focus3tpms.ui.screens.ObdLogScreen
 import io.github.dergachovda.focus3tpms.ui.screens.SettingsScreen
+import io.github.dergachovda.focus3tpms.update.AppUpdaterProvider
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -81,12 +84,15 @@ fun Focus3TpmsApp(
 
     LaunchedEffect(Unit) {
         tryAutoConnectOnLaunch(context, viewModel)
+        viewModel.checkForUpdatesOnLaunchIfEnabled()
     }
-
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+                Lifecycle.Event.ON_START -> {
+                    viewModel.onAppForegrounded()
+                    viewModel.refreshInstallPermissionState()
+                }
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
                 else -> Unit
             }
@@ -221,6 +227,8 @@ fun Focus3TpmsApp(
                         settings = state.settings,
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         logStoreStats = state.logStoreStats,
+                        updateSupported = state.updateSupported,
+                        updateState = state.updateState,
                         onUnitSelected = viewModel::setUnit,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
                         onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
@@ -231,8 +239,15 @@ fun Focus3TpmsApp(
                         onDebugLoggingChanged = viewModel::setDebugLoggingEnabled,
                         onLogRetentionDaysSelected = viewModel::setLogRetentionDays,
                         onMaskMacOnExportChanged = viewModel::setMaskMacOnExport,
+                        onCheckUpdatesOnLaunchChanged = viewModel::setCheckUpdatesOnLaunch,
+                        onIncludePreReleasesChanged = viewModel::setIncludePreReleases,
                         onClearStoredLogs = viewModel::clearStoredLogs,
                         onExportLogsZip = viewModel::exportLogsZip,
+                        onCheckForUpdates = viewModel::checkForUpdates,
+                        onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
+                        onInstallReadyUpdate = viewModel::installReadyUpdate,
+                        onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
+                        onOpenUpdateInBrowser = viewModel::openUpdateInBrowser,
                         onResetDefaults = viewModel::resetDefaults,
                         modifier = Modifier.padding(innerPadding),
                     )
@@ -264,6 +279,7 @@ private fun rememberTpmsViewModelFactory(): ViewModelProvider.Factory {
                         sdkInt = Build.VERSION.SDK_INT,
                         deviceModel = AppTelemetryInfo.formatDeviceModel(Build.MANUFACTURER, Build.MODEL),
                     ),
+                    appUpdater = AppUpdaterProvider.create(context),
                 ) as T
             }
         }

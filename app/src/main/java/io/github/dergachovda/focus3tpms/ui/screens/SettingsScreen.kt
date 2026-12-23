@@ -38,11 +38,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import io.github.dergachovda.focus3tpms.BuildConfig
 import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.ui.TpmsSettings
+import io.github.dergachovda.focus3tpms.update.UpdateRelease
+import io.github.dergachovda.focus3tpms.update.UpdateState
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -154,6 +157,8 @@ fun SettingsScreen(
     settings: TpmsSettings,
     isConnected: Boolean = false,
     logStoreStats: LogStoreStats = LogStoreStats(),
+    updateSupported: Boolean = false,
+    updateState: UpdateState = UpdateState.Idle,
     onUnitSelected: (PressureUnit) -> Unit,
     onPollingIntervalSelected: (Long) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
@@ -166,8 +171,15 @@ fun SettingsScreen(
     onDebugLoggingChanged: (Boolean) -> Unit = {},
     onLogRetentionDaysSelected: (Int) -> Unit = {},
     onMaskMacOnExportChanged: (Boolean) -> Unit = {},
+    onCheckUpdatesOnLaunchChanged: (Boolean) -> Unit = {},
+    onIncludePreReleasesChanged: (Boolean) -> Unit = {},
     onClearStoredLogs: () -> Unit = {},
     onExportLogsZip: suspend () -> File? = { null },
+    onCheckForUpdates: (Boolean) -> Unit = {},
+    onDownloadAndInstallUpdate: (UpdateRelease) -> Unit = {},
+    onInstallReadyUpdate: () -> Unit = {},
+    onOpenInstallPermissionSettings: () -> Unit = {},
+    onOpenUpdateInBrowser: (String) -> Unit = {},
     onResetDefaults: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -485,6 +497,21 @@ fun SettingsScreen(
                 Text("Reset to Defaults")
             }
 
+            if (updateSupported) {
+                AppUpdatesCard(
+                    checkUpdatesOnLaunch = settings.checkUpdatesOnLaunch,
+                    includePreReleases = settings.includePreReleases,
+                    updateState = updateState,
+                    onCheckUpdatesOnLaunchChange = onCheckUpdatesOnLaunchChanged,
+                    onIncludePreReleasesChange = onIncludePreReleasesChanged,
+                    onCheckNow = { onCheckForUpdates(settings.includePreReleases) },
+                    onDownloadAndInstall = onDownloadAndInstallUpdate,
+                    onInstallReady = onInstallReadyUpdate,
+                    onOpenPermissionSettings = onOpenInstallPermissionSettings,
+                    onOpenInBrowser = onOpenUpdateInBrowser,
+                )
+            }
+
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -637,5 +664,222 @@ fun SettingsScreen(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+@Composable
+private fun AppUpdatesCard(
+    checkUpdatesOnLaunch: Boolean,
+    includePreReleases: Boolean,
+    updateState: UpdateState,
+    onCheckUpdatesOnLaunchChange: (Boolean) -> Unit,
+    onIncludePreReleasesChange: (Boolean) -> Unit,
+    onCheckNow: () -> Unit,
+    onDownloadAndInstall: (UpdateRelease) -> Unit,
+    onInstallReady: () -> Unit,
+    onOpenPermissionSettings: () -> Unit,
+    onOpenInBrowser: (String) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "App Updates",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Current version: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Check for updates on launch",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Opt-in check against GitHub Releases at startup",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = checkUpdatesOnLaunch,
+                    onCheckedChange = onCheckUpdatesOnLaunchChange,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Include pre-releases (rc / dev)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Receive release candidates and dev builds",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = includePreReleases,
+                    onCheckedChange = onIncludePreReleasesChange,
+                )
+            }
+
+            val isBusy = updateState is UpdateState.Checking ||
+                updateState is UpdateState.Downloading ||
+                updateState is UpdateState.Verifying
+
+            Button(
+                onClick = onCheckNow,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (updateState is UpdateState.Checking) "Checking..." else "Check for Updates")
+            }
+
+            when (updateState) {
+                UpdateState.Idle,
+                UpdateState.Checking,
+                -> Unit
+
+                is UpdateState.UpToDate -> {
+                    Text(
+                        text = "You are up to date (v${updateState.currentVersion}).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                is UpdateState.Available -> {
+                    val release = updateState.release
+                    Text(
+                        text = "Update available: ${release.tagName}" +
+                            if (release.isPreRelease) " (Pre-release)" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (release.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = release.releaseNotes.take(400),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onDownloadAndInstall(release) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Download & Install")
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenInBrowser(release.htmlUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Open on GitHub")
+                        }
+                    }
+                }
+
+                is UpdateState.Downloading -> {
+                    val progressText = if (updateState.totalBytes != null && updateState.totalBytes > 0L) {
+                        val pct = ((updateState.bytesDownloaded * 100L) / updateState.totalBytes).coerceIn(0L, 100L)
+                        "Downloading ${updateState.release.tagName}: $pct%"
+                    } else {
+                        val kb = updateState.bytesDownloaded / 1024L
+                        "Downloading ${updateState.release.tagName}: ${kb} KB"
+                    }
+                    Text(
+                        text = progressText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is UpdateState.Verifying -> {
+                    Text(
+                        text = "Verifying SHA-256 checksum...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is UpdateState.NeedsInstallPermission -> {
+                    Text(
+                        text = "Allow installing unknown apps for Focus 3 TPMS to continue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onOpenPermissionSettings,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Allow Installs")
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenInBrowser(updateState.release.htmlUrl) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Open on GitHub")
+                        }
+                    }
+                }
+
+                is UpdateState.ReadyToInstall -> {
+                    Text(
+                        text = "${updateState.release.tagName} verified (SHA-256 OK) and ready to install.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Button(
+                        onClick = onInstallReady,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Install Update")
+                    }
+                }
+
+                is UpdateState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    updateState.releaseUrl?.let { url ->
+                        OutlinedButton(
+                            onClick = { onOpenInBrowser(url) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Open Release in Browser")
+                        }
+                    }
+                }
+            }
+        }
     }
 }

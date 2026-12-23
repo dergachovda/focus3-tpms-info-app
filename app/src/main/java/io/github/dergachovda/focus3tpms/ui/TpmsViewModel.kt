@@ -3,6 +3,7 @@ package io.github.dergachovda.focus3tpms.ui
 import android.bluetooth.BluetoothDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.dergachovda.focus3tpms.BuildConfig
 import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
 import io.github.dergachovda.focus3tpms.data.SettingsRepository
@@ -20,6 +21,10 @@ import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.BluetoothClassicTransport
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
 import io.github.dergachovda.focus3tpms.transport.ObdTransport
+import io.github.dergachovda.focus3tpms.update.AppUpdater
+import io.github.dergachovda.focus3tpms.update.NoOpAppUpdater
+import io.github.dergachovda.focus3tpms.update.UpdateRelease
+import io.github.dergachovda.focus3tpms.update.UpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -44,10 +49,15 @@ class TpmsViewModel(
     private val settingsRepository: SettingsRepository = InMemorySettingsRepository(),
     private val localLogStore: LocalLogStore = NoOpLocalLogStore,
     private val appTelemetry: AppTelemetryInfo = AppTelemetryInfo(),
+    private val appUpdater: AppUpdater = NoOpAppUpdater,
+    private val currentVersionName: String = BuildConfig.VERSION_NAME,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        TpmsUiState(settings = settingsRepository.load()),
+        TpmsUiState(
+            settings = settingsRepository.load(),
+            updateSupported = appUpdater.isSupported,
+        ),
     )
     val uiState: StateFlow<TpmsUiState> = _uiState.asStateFlow()
 
@@ -65,6 +75,8 @@ class TpmsViewModel(
     private var activeTransport: ObdTransport? = null
     private var lastConnectionTarget: ConnectionTarget? = null
     private var pollingJob: Job? = null
+    private var updateJob: Job? = null
+    private var launchUpdateCheckStarted = false
     private var nextLogId: Long = 1L
     private val logWriteChannel = Channel<PendingLogWrite>(Channel.UNLIMITED)
     private val pollingIntervalChangedChannel = Channel<Unit>(Channel.CONFLATED)
@@ -80,6 +92,9 @@ class TpmsViewModel(
     init {
         logInfo("App started | ${appTelemetry.formatSummary()}")
         logInfo("Settings loaded | ${formatSettingsSummary(_uiState.value.settings)}")
+        if (appUpdater.isSupported) {
+            appUpdater.cleanupCachedApks()
+        }
     }
 
     private inline fun updateSettings(transform: (TpmsSettings) -> TpmsSettings) {
@@ -98,6 +113,49 @@ class TpmsViewModel(
                 activeTab = tab,
                 openedFromMenu = tab != AppTab.DASHBOARD && fromMenu,
             )
+        }
+    }
+
+    fun exitSettingsToDashboard() {
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.DASHBOARD,
+                openedFromMenu = false,
+            )
+        }
+    }
+
+    fun applySettings(updated: TpmsSettings, reconnectIfObdChanged: Boolean = true) {
+        val previous = _uiState.value.settings
+        val cleanHeader = updated.obdHeader.trim().uppercase().ifEmpty { Focus3TpmsConfig.OBD_HEADER }
+        val cleanProtocol = updated.protocolCommand.trim().uppercase()
+            .ifEmpty { Elm327Client.DEFAULT_PROTOCOL_COMMAND }
+        val clampedPolling = TpmsSettings.clampPollingInterval(updated.pollingIntervalMillis)
+        val clampedRetention = updated.logRetentionDays.coerceIn(
+            AppConfig.logging.retentionMinDays,
+            AppConfig.logging.retentionMaxDays,
+        )
+        val normalized = updated.copy(
+            pollingIntervalMillis = clampedPolling,
+            obdHeader = cleanHeader,
+            protocolCommand = cleanProtocol,
+            logRetentionDays = clampedRetention,
+        )
+        updateSettings { normalized }
+        logInfo("Settings applied | ${formatSettingsSummary(normalized)}")
+
+        if (clampedPolling != previous.pollingIntervalMillis) {
+            pollingIntervalChangedChannel.trySend(Unit)
+        }
+        if (clampedRetention != previous.logRetentionDays) {
+            viewModelScope.launch(ioDispatcher) {
+                localLogStore.pruneExpired(clampedRetention)
+                refreshLogStoreStats()
+            }
+        }
+        val obdChanged = cleanHeader != previous.obdHeader || cleanProtocol != previous.protocolCommand
+        if (reconnectIfObdChanged && obdChanged) {
+            reconnectIfActiveSession()
         }
     }
 
@@ -165,6 +223,16 @@ class TpmsViewModel(
         logInfo("Setting changed | maskMac=$enabled")
     }
 
+    fun setCheckUpdatesOnLaunch(enabled: Boolean) {
+        updateSettings { it.copy(checkUpdatesOnLaunch = enabled) }
+        logInfo("Setting changed | checkUpdatesOnLaunch=$enabled")
+    }
+
+    fun setIncludePreReleases(enabled: Boolean) {
+        updateSettings { it.copy(includePreReleases = enabled) }
+        logInfo("Setting changed | includePreReleases=$enabled")
+    }
+
     fun clearStoredLogs() {
         viewModelScope.launch(ioDispatcher) {
             localLogStore.clear()
@@ -210,6 +278,10 @@ class TpmsViewModel(
 
     fun saveObdConfigAndReconnect(header: String, protocolCommand: String) {
         updateObdConfig(header, protocolCommand)
+        reconnectIfActiveSession()
+    }
+
+    private fun reconnectIfActiveSession() {
         val state = _uiState.value
         val isActiveSession = state.connectionStatus == ConnectionStatus.CONNECTED ||
             state.connectionStatus == ConnectionStatus.CONNECTING
@@ -223,6 +295,123 @@ class TpmsViewModel(
                 is ConnectionTarget.Bluetooth -> connectBluetoothDevice(target.device, target.displayName, trigger = "config-reconnect")
                 is ConnectionTarget.Direct -> startSession(transport = target.transport, isMock = target.isMock, trigger = "config-reconnect")
                 null -> activeTransport?.let { startSession(transport = it, isMock = false, trigger = "config-reconnect") }
+            }
+        }
+    }
+
+    fun checkForUpdatesOnLaunchIfEnabled() {
+        if (!appUpdater.isSupported || launchUpdateCheckStarted) return
+        val settings = _uiState.value.settings
+        if (!settings.checkUpdatesOnLaunch) return
+        launchUpdateCheckStarted = true
+
+        updateJob = viewModelScope.launch {
+            val result = appUpdater.checkForUpdates(
+                currentVersionName = currentVersionName,
+                includePreReleases = settings.includePreReleases,
+            )
+            if (result is UpdateState.Available) {
+                _uiState.update { it.copy(updateState = result) }
+            }
+        }
+    }
+
+    fun checkForUpdates(includePreReleases: Boolean = _uiState.value.settings.includePreReleases) {
+        if (!appUpdater.isSupported) return
+        if (updateJob?.isActive == true) return
+
+        updateJob = viewModelScope.launch {
+            _uiState.update { it.copy(updateState = UpdateState.Checking) }
+            val result = appUpdater.checkForUpdates(
+                currentVersionName = currentVersionName,
+                includePreReleases = includePreReleases,
+            )
+            _uiState.update { it.copy(updateState = result) }
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: UpdateRelease) {
+        if (!appUpdater.isSupported) return
+        if (updateJob?.isActive == true) return
+
+        updateJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = UpdateState.Downloading(
+                        release = release,
+                        bytesDownloaded = 0L,
+                        totalBytes = null,
+                    ),
+                )
+            }
+            val result = appUpdater.downloadAndVerify(release) { downloaded, total ->
+                _uiState.update {
+                    it.copy(
+                        updateState = UpdateState.Downloading(
+                            release = release,
+                            bytesDownloaded = downloaded,
+                            totalBytes = total,
+                        ),
+                    )
+                }
+            }
+            _uiState.update { it.copy(updateState = result) }
+            if (result is UpdateState.ReadyToInstall) {
+                if (!appUpdater.launchInstaller(result.apkFile)) {
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateState.Error(
+                                message = "Could not launch Android package installer",
+                                releaseUrl = release.htmlUrl,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun installReadyUpdate() {
+        when (val state = _uiState.value.updateState) {
+            is UpdateState.ReadyToInstall -> {
+                if (!appUpdater.launchInstaller(state.apkFile)) {
+                    _uiState.update {
+                        it.copy(
+                            updateState = UpdateState.Error(
+                                message = "Could not launch Android package installer",
+                                releaseUrl = state.release.htmlUrl,
+                            ),
+                        )
+                    }
+                }
+            }
+            is UpdateState.NeedsInstallPermission -> {
+                if (appUpdater.canRequestPackageInstalls()) {
+                    _uiState.update {
+                        it.copy(updateState = UpdateState.ReadyToInstall(state.release, state.apkFile))
+                    }
+                    appUpdater.launchInstaller(state.apkFile)
+                } else {
+                    appUpdater.openInstallPermissionSettings()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun openInstallPermissionSettings() {
+        appUpdater.openInstallPermissionSettings()
+    }
+
+    fun openUpdateInBrowser(url: String) {
+        appUpdater.openReleaseInBrowser(url)
+    }
+
+    fun refreshInstallPermissionState() {
+        val state = _uiState.value.updateState
+        if (state is UpdateState.NeedsInstallPermission && appUpdater.canRequestPackageInstalls()) {
+            _uiState.update {
+                it.copy(updateState = UpdateState.ReadyToInstall(state.release, state.apkFile))
             }
         }
     }

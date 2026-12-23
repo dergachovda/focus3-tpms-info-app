@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.ui
 
+import io.github.dergachovda.focus3tpms.BuildConfig
 import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
@@ -8,6 +9,8 @@ import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
 import io.github.dergachovda.focus3tpms.logging.LogStoreStats
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
+import io.github.dergachovda.focus3tpms.update.AppUpdater
+import io.github.dergachovda.focus3tpms.update.UpdateState
 
 enum class AppTab(val label: String) {
     DASHBOARD("TPMS"),
@@ -47,6 +50,8 @@ data class TpmsSettings(
     val debugLoggingEnabled: Boolean = AppConfig.logging.debugEnabled,
     val logRetentionDays: Int = AppConfig.logging.retentionDefaultDays,
     val maskMacOnExport: Boolean = AppConfig.logging.maskMacOnExport,
+    val checkUpdatesOnLaunch: Boolean = false,
+    val includePreReleases: Boolean = AppUpdater.isPreReleaseVersionName(BuildConfig.VERSION_NAME),
 ) {
     companion object {
         val MIN_POLLING_INTERVAL_MS: Long get() = AppConfig.polling.minMillis
@@ -74,4 +79,6 @@ data class TpmsUiState(
     val settings: TpmsSettings = TpmsSettings(),
     val logs: List<ObdLogEntry> = emptyList(),
     val logStoreStats: LogStoreStats = LogStoreStats(),
+    val updateSupported: Boolean = false,
+    val updateState: UpdateState = UpdateState.Idle,
 )

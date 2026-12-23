@@ -1,0 +1,4 @@
+- Add opt-in GitHub Releases self-update check and in-app APK updater (github flavor)
+- Keep F-Droid flavor 100% isolated with zero network or install permissions
+- Support stable and pre-release (rc/dev) update channels with SHA-256 verification
+- Add manual Check for Updates, download progress, installer handoff, and browser fallback
