@@ -2,7 +2,7 @@
 
 **Repository:** `focus3-tpms-info-app`
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v1.0.0` stable release prepared on `develop` — ready for promotion to `main` and F-Droid submission
+**Status:** `v1.1.0` stable release prepared on `develop` — ready for promotion to `main` and F-Droid submission
 **Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---

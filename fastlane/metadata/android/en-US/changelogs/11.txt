@@ -1,0 +1,6 @@
+- Customizable pressure text sizes (Compact, Standard, Large, Extra Large)
+- New dashboard background themes and selectable Focus 3 car paint colors
+- Right-aligned menu drawer with focus restoration on back navigation
+- Save, Apply, and Cancel actions in Settings with unsaved-changes prompt
+- Opt-in GitHub Releases self-updater (github flavor) with SHA-256 checks
+- F-Droid flavor remains isolated with zero network or install permissions
