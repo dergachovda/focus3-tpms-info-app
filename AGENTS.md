@@ -1,30 +1,121 @@
 # AGENTS.md — Focus 3 TPMS Info App
 
-## Project Overview
+Agent operating manual for **Focus 3 TPMS**, a 100% FOSS Android app for reading Ford Focus 3 per-wheel tire pressures via OBD-II, targeting **F-Droid**.
 
-100% FOSS Android app for reading and displaying real-time per-wheel tire pressure (TPMS) on a **Ford Focus 3** via an OBD-II adapter (ELM327 / Vgate vLinker FD+), targeting publication on **F-Droid**.
+## Document Ownership
 
-## Key Documents
+Keep documentation cleanly separated by layer—do not duplicate content across these files:
 
-| Document | Purpose |
-|----------|---------|
-| [SPEC.md](SPEC.md) | Full specification, OBD-II/UDS PIDs, architecture, F-Droid checklist, and implementation plan |
+| Document | Layer / Responsibility |
+|----------|------------------------|
+| [AGENTS.md](AGENTS.md) | **How we work:** agent guardrails, engineering/verification rules, Git branching & release versioning, CI/release automation, and workflow runbooks |
+| [SPEC.md](SPEC.md) | **What we build:** product goal, verified OBD-II/UDS protocol & formulas, F-Droid compliance checklist, app architecture, and implementation roadmap |
+| [docs/adr/index.md](docs/adr/index.md) | **Why decisions were made:** accepted Architecture Decision Records (`ADR-0001`+) |
 
-## Hard Constraints (F-Droid Compliance)
+## Guardrails
 
-- **100% FOSS only:** Never add Google Play Services (GMS), Firebase, Crashlytics, Play Core, proprietary analytics/ads, or closed-source JARs/AARs.
-- **Allowed Maven repositories:** `mavenCentral()` and `google()` (open-source AndroidX / Jetpack Compose artifacts only).
-- **Clean APK metadata:** Keep `dependenciesInfo { includeInApk = false; includeInBundle = false }` in `app/build.gradle.kts` so F-Droid's scanner passes.
-- **No secrets in repo:** Never commit keystores, signing passwords, or local credentials.
+- **F-Droid / FOSS compliance:** Never add GMS, Firebase, Crashlytics, Play Core, proprietary SDKs, closed-source binaries, or non-standard Maven repositories; keep `dependenciesInfo` disabled in `app/build.gradle.kts` (see [SPEC.md §4](SPEC.md#4-f-droid-compliance-requirements-day-1-constraints) for the full compliance checklist).
+- **No secrets:** Never commit keystores, signing passwords, or local credentials.
+- **Git safety:** Keep commits small, focused, and buildable. Never run `git commit`, `git merge`, `git tag`, or `git push` without explicit user approval.
 
-## Tech Stack & Architecture Conventions
+## Engineering & Verification Rules
 
-- **Language & UI:** Kotlin + Jetpack Compose + Material 3 (AndroidX only), Gradle Kotlin DSL (`.kts`).
-- **Offline-first testing:** Keep OBD-II transport behind an `ObdTransport` interface with a `MockObdTransport` so all protocol parsing and UI work can be developed and tested without a car.
-- **Protocol parsing:** Unit-test all ELM327 / UDS `22` hex frame parsing and BAR/PSI conversion formulas.
-- **Store metadata:** Maintain F-Droid Fastlane metadata under `fastlane/metadata/android/en-US/`.
+- **Offline-first transport:** Keep OBD-II I/O behind `ObdTransport` with `MockObdTransport` so protocol parsing and UI work remain testable without a vehicle.
+- **Protocol tests:** Unit-test all ELM327 / UDS `22` frame parsing and pressure conversion changes.
+- **Build verification:** Run `./gradlew testDebugUnitTest assembleDebug` for feature/fix changes, and `./gradlew testDebugUnitTest assembleDebug assembleRelease` for release or pre-release preparation.
+- **Reference specs:** Follow [SPEC.md](SPEC.md) for OBD-II protocol details, app architecture, and Fastlane store listing layout.
 
-## Git Rules
+## Git Workflow & Release Versioning
 
-- Do not commit or push without explicit user approval.
-- Keep commits small, focused, and buildable.
+### Branch & Tag Matrix
+
+| Branch | Purpose | Merges From | Merge Strategy | Tags |
+|--------|---------|-------------|----------------|------|
+| `main` | Stable releases only | `develop`, `hotfix/*` | Merge commit (`--no-ff` from `develop`), squash (`hotfix/*`) | `vX.Y.Z` (F-Droid tracked) |
+| `develop` | Default working / integration branch | `feature/*`, `main` | Squash (`feature/*`), `--no-ff` (`main` after hotfixes) | `vX.Y.ZdevN`, `vX.Y.ZrcN` |
+| `feature/*` | Features and bug fixes | Branched from `develop` | Squash-merged into `develop` | — |
+| `hotfix/*` | Urgent fixes for an active stable release | Branched from `main` | Squash into `main`, then `--no-ff` `main` into `develop` | `vX.Y.Z` (on `main`) |
+
+### Versioning & CI Automation
+
+- **Version parity:** `versionName` in `app/build.gradle.kts` must match the tag without the leading `v` (`X.Y.Z`, `X.Y.ZdevN`, or `X.Y.ZrcN`).
+- **Monotonic release metadata:** Strictly increment `versionCode` on every release/pre-release and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars). *(Historical pre-convention tag `v0.1.0-beta.1` remains as-is in Git history.)*
+- **CI (`.github/workflows/ci.yml`):** Runs `./gradlew testDebugUnitTest assembleDebug --no-daemon` on pushes and PRs targeting `main` and `develop`.
+- **Releases (`.github/workflows/release.yml`):** Triggers on `v*` tags (or manual `workflow_dispatch`), fails fast if the tag's release already exists (immutable-release safe), validates tag format, `versionName` parity, and Fastlane changelog length (`<= 500` chars), builds debug & release APKs (aligning and signing `focus3-tpms-<tag>-release.apk` via Android SDK `zipalign`/`apksigner` when all four optional GitHub Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` are set, otherwise publishing `focus3-tpms-<tag>-release-unsigned.apk`), generates `SHA256SUMS.txt`, backs up `dist/*` as a 30-day workflow artifact, and publishes the GitHub Release via `gh release create` with Fastlane changelog + auto-generated notes (`--prerelease --latest=false` for `devN`/`rcN`, `--latest` for `vX.Y.Z`).
+
+### Standard Workflows (Runbooks)
+
+Follow these exact steps when asked to create a feature, release, or hotfix. Always pause for explicit user approval before running `git commit`, `git merge`, `git tag`, or `git push`.
+
+1. **Feature / Fix (`feature/*` -> `develop`)**
+   1. Branch `feature/<slug>` from an up-to-date `develop`:
+      ```text
+      git checkout develop
+      git checkout -b feature/<slug>
+      ```
+   2. Implement changes and verify with `./gradlew testDebugUnitTest assembleDebug`.
+   3. Ask user approval before committing, merging, or pushing.
+   4. After approval, squash-merge into `develop` and clean up:
+      ```text
+      git checkout develop
+      git merge --squash feature/<slug>
+      git commit -m "feat(<scope>): <summary>"
+      git branch -d feature/<slug>
+      ```
+
+2. **Dev / RC Pre-Release (`vX.Y.ZdevN` or `vX.Y.ZrcN` on `develop`)**
+   *(Tagged directly on `develop`.)*
+   1. Confirm you are on `develop` with intended changes ready.
+   2. Bump `versionCode` (+1, strictly increasing) and set `versionName = "X.Y.ZdevN"` (or `"X.Y.ZrcN"`) in `app/build.gradle.kts`.
+   3. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars) and update `**Status:**` in `SPEC.md` if appropriate.
+   4. Verify `./gradlew testDebugUnitTest assembleDebug assembleRelease` and confirm `versionName` matches the tag without `v`.
+   5. Present the diff/summary and ask explicit user approval to commit, tag, and push.
+   6. After approval:
+      ```text
+      git commit -m "chore(release): prepare vX.Y.ZdevN"
+      git tag -a vX.Y.ZdevN -m "Release vX.Y.ZdevN"
+      git push origin develop
+      git push origin vX.Y.ZdevN
+      ```
+      *(Replace `devN` with `rcN` for release candidates. Triggers `.github/workflows/release.yml` as a GitHub Pre-release.)*
+
+3. **Stable Release (`vX.Y.Z` via `develop` -> `main`)**
+   1. Confirm you are on `develop` with intended changes ready.
+   2. Bump `versionCode` (+1), set `versionName = "X.Y.Z"` in `app/build.gradle.kts`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars), and update `**Status:**` in `SPEC.md`.
+   3. Verify `./gradlew testDebugUnitTest assembleDebug assembleRelease` and F-Droid compliance ([SPEC.md §4](SPEC.md#4-f-droid-compliance-requirements-day-1-constraints)).
+   4. Ask explicit user approval to commit, promote, tag, and push.
+   5. After approval:
+      ```text
+      git commit -m "chore(release): prepare vX.Y.Z"
+      git push origin develop
+      gh pr create --base main --head develop --title "Release vX.Y.Z" --body "Promote develop to main for vX.Y.Z."
+      # Merge the PR on GitHub using "Create a merge commit" (not squash/rebase) once CI passes, then tag main:
+      git checkout main
+      git pull origin main
+      git tag -a vX.Y.Z -m "Release vX.Y.Z"
+      git push origin vX.Y.Z
+      git checkout develop
+      ```
+      *(Triggers `.github/workflows/release.yml` as a full GitHub Release; F-Droid tracks `^v[0-9]+\.[0-9]+\.[0-9]+$` on `main`.)*
+
+4. **Hotfix Release (`hotfix/*` -> `main` -> `develop`)**
+   1. Branch `hotfix/<slug>` from `main`:
+      ```text
+      git checkout main
+      git checkout -b hotfix/<slug>
+      ```
+   2. Implement the fix, bump `versionCode` (+1) and patch `versionName = "X.Y.Z"` in `app/build.gradle.kts`, and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars).
+   3. Verify `./gradlew testDebugUnitTest assembleDebug assembleRelease`.
+   4. Ask explicit user approval to commit, merge, tag, and push.
+   5. After approval:
+      ```text
+      git checkout main
+      git merge --squash hotfix/<slug>
+      git commit -m "fix(<scope>): <summary> (vX.Y.Z)"
+      git tag -a vX.Y.Z -m "Release vX.Y.Z"
+      git checkout develop
+      git merge --no-ff main
+      git branch -d hotfix/<slug>
+      git push origin main develop
+      git push origin vX.Y.Z
+      ```

@@ -81,4 +81,22 @@ class UdsResponseParserTest {
         assertTrue(result is UdsParseResult.Error)
         assertTrue((result as UdsParseResult.Error).reason.contains("Truncated"))
     }
+
+    @Test
+    fun `recognizes BUS BUSY as error and classifies transient adapter errors`() {
+        val busBusy = UdsResponseParser.parseMode22TwoBytePayload("222813", "BUS BUSY")
+        assertTrue(busBusy is UdsParseResult.Error)
+        assertEquals("BUS BUSY", (busBusy as UdsParseResult.Error).reason)
+
+        assertTrue(UdsResponseParser.isTransientError("CAN ERROR"))
+        assertTrue(UdsResponseParser.isTransientError("BUS BUSY"))
+        assertTrue(UdsResponseParser.isTransientError("STOPPED"))
+        assertTrue(UdsResponseParser.isTransientError("BUFFER FULL"))
+        assertTrue(UdsResponseParser.isTransientError("DATA ERROR"))
+        assertTrue(UdsResponseParser.isTransientError("FB ERROR"))
+
+        org.junit.Assert.assertFalse(UdsResponseParser.isTransientError("NO DATA"))
+        org.junit.Assert.assertFalse(UdsResponseParser.isTransientError("UNABLE TO CONNECT"))
+        org.junit.Assert.assertFalse(UdsResponseParser.isTransientError("UDS negative response (7F 22 31)"))
+    }
 }

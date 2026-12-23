@@ -1,9 +1,9 @@
 # Focus 3 TPMS Info App — Specification
 
 **Repository:** `focus3-tpms-info-app`
-**Origin:** Transferred from `personal-llm-assistant` (`IPD-0025`, `wiki/ford-focus-3-tpms-display.md`)
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v0.1.0-beta.1` ready — awaiting Step 5 (in-car validation on Ford Focus 3)
+**Status:** `v1.0.0` stable release prepared on `develop` — ready for promotion to `main` and F-Droid submission
+**Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---
 
@@ -66,7 +66,7 @@ ATSH 726   # Set target ECU header (Ford BCM)
 To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroiddata`):
 
 1. **100% FOSS Code & Dependencies**
-   - Use an OSI-approved license (recommended: `GPL-3.0-or-later` or `Apache-2.0`).
+   - Licensed under `GPL-3.0-or-later` (`LICENSE`).
    - **Zero proprietary SDKs:** No Google Play Services (GMS), no Firebase, no Crashlytics, no proprietary analytics/ads, no closed-source JARs/AARs.
    - Standard repositories only: `mavenCentral()` and `google()` (AndroidX / Compose open-source artifacts only).
 2. **Clean, Reproducible Gradle Build**
@@ -88,10 +88,11 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
      - `full_description.txt`
      - `images/phoneScreenshots/`
      - `changelogs/<versionCode>.txt`
+   - F-Droid tracks stable `vX.Y.Z` tags (`^v[0-9]+\.[0-9]+\.[0-9]+$`) from `main` with monotonically increasing `versionCode` and matching `changelogs/<versionCode>.txt`, ignoring pre-release tags (see [AGENTS.md](AGENTS.md) for full branching and versioning rules).
 
 ---
 
-## 5. Proposed Architecture
+## 5. Architecture
 
 - **Language & UI:** Kotlin + Jetpack Compose + Material 3 (AndroidX only)
 - **Layers:**
@@ -100,12 +101,15 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
     - `MockObdTransport` (built-in simulator for offline/emulator development & UI testing)
     - *(Optional later)* BLE / Wi-Fi TCP transport
   - `obd` — ELM327 AT command runner, UDS `22` request/response parser (handling single-frame and multi-frame ISO-TP responses, `NO DATA`, `STOPPED`, adapter timeouts)
-  - `domain` — 4-wheel TPMS state model (`LF`, `RF`, `RR`, `LR`), BAR/PSI conversion, configurable pressure thresholds (normal / warning / low), staleness indicator
+  - `domain` — 4-wheel TPMS state model (`LF`, `RF`, `RR`, `LR`), `PressureUnit` conversions (`BAR`, `PSI`, `kPa`), canonical BAR `PressureThresholds` (normal / warning / low / high), dynamic staleness (`maxOf(15_000L, pollingIntervalMillis * 3)`), and monotonic `ObdLogEntry` IDs
+  - `data` — `SettingsRepository` (`SharedPreferencesSettingsRepository` in production, `InMemorySettingsRepository` in pure-JVM tests) persisting user settings, unit-aware thresholds, and remembered last adapter metadata
+  - `logging` — Persistent local rotating OBD log store (`RotatingFileLogStore`: daily `obd-YYYY-MM-DD.log` files, `2 MB` per-file rotation, `10 MB` total cap, configurable retention pruning, and `.zip` export via `FileProvider` with optional MAC address masking)
   - `ui` —
-    - Main car-view screen: 4-wheel visual layout showing live pressure per wheel with color-coded status (portrait phone + landscape head-unit friendly)
-    - Adapter picker (paired Bluetooth devices + Mock mode toggle)
-    - Settings (units BAR/PSI, low/high thresholds, polling interval, custom header/PID override)
-    - Debug / Raw OBD Log screen (for in-car troubleshooting and verifying real ECU frames)
+    - **Navigation & Theme:** `ModalNavigationDrawer` + `TopAppBar` with system `BackHandler` returning to Dashboard, `#000000` dark launch theme, and Focus 3 dark slate/cyan Material 3 palette
+    - **Dashboard (`CarTpmsDashboard`):** `BoxWithConstraints` adaptive layout (portrait phone + landscape head-unit) with axle-aligned `LF`/`RF`/`LR`/`RR` tabular readouts, non-color status icons, `keepScreenOnWhenConnected`, 1-second freshness ticker with stale dimming & `"Asleep"`/`"No data"` status, and bottom `DashboardStatusStrip` with one-tap Retry / Adapters
+    - **Adapter Picker (`AdapterScreen`):** top `ConnectionStatusCard` (`CONNECTING`, `CONNECTED`, `ERROR`), Paired Bluetooth OBD-II Adapters prioritized first (Bluetooth-off handling, "Pair New", remembered last adapter & opt-in launch auto-connect), and Offline Mock Simulator below
+    - **Settings (`SettingsScreen`):** persisted units (`BAR`/`PSI`/`kPa`), polling interval, unit-aware threshold validation & Reset to Defaults, Keep Screen On, Auto-connect last adapter, custom OBD header & ELM327 protocol command override (with Save & Reconnect), and **Developer & Diagnostics** (Debug Mode raw `TX`/`RX` logging, `1d`/`7d`/`30d`/`90d` retention, MAC masking, clearing, and `.zip` export)
+    - **OBD Log (`ObdLogScreen`):** monotonic log IDs, smart Follow/Pause auto-scroll, direction filter chips (`ALL`/`TX`/`RX`/`ERR`), Copy, and `SelectionContainer`
 
 ---
 
@@ -115,18 +119,20 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
   - Imported verified Torque Pro config into [`docs/torque-pro-focus3-tpms.csv`](docs/torque-pro-focus3-tpms.csv) (header `726`, PIDs `222813`–`222816`, BAR/PSI/kPa formulas).
   - Confirmed `Focus 3 TPMS`, `io.github.dergachovda.focus3tpms`, `GPL-3.0-or-later`, `minSdk 26` / `targetSdk 37`, Bluetooth Classic (SPP/RFCOMM), and adaptive portrait + landscape UI.
 - [x] **Step 2 — Scaffold Android Project**
-  - Set up Gradle Kotlin DSL project (`settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`), `LICENSE` (GPL-3.0), `README.md`, `.gitignore` (including `.local/`), F-Droid `dependenciesInfo` config, Fastlane metadata skeleton, adaptive icon, Compose `MainActivity`, and `Focus3TpmsConfig` + unit test.
-  - *Remaining environment items:* Generate Gradle wrapper scripts/jar (`gradle wrapper`) and run `./gradlew testDebugUnitTest` once Android SDK + Gradle are available.
+  - Set up Gradle Kotlin DSL project (`settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`), `LICENSE` (GPL-3.0), `README.md`, `.gitignore` (including `.local/`), F-Droid `dependenciesInfo` config, Fastlane metadata skeleton, Gradle wrapper (`9.9.4`), adaptive icon, Compose `MainActivity`, and `Focus3TpmsConfig` + unit test.
 - [x] **Step 3 — Build OBD-II Engine & Mock Simulator**
   - Implemented `domain` models (`TpmsModels.kt`), `ObdTransport`, `MockObdTransport`, `BluetoothClassicTransport`, `UdsResponseParser`, `Elm327Client`, and unit tests (`Focus3TpmsConfigTest`, `UdsResponseParserTest`, `Elm327ClientTest`).
   - Kept `domain`, `transport`, and `obd` decoupled from phone UI for future `:core-obd` extraction.
 - [x] **Step 4 — Build Compose UI**
-  - Implemented `TpmsUiState`, `TpmsViewModel`, adaptive portrait/landscape `CarTpmsDashboard` (4-wheel cards + top-down Focus 3 Canvas silhouette), `AdapterScreen` (paired Bluetooth devices, Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` permission handling, offline Mock scenarios), `SettingsScreen`, `ObdLogScreen`, `Focus3TpmsApp` (`NavigationBar` portrait / `NavigationRail` landscape), and `TpmsViewModelTest`.
-- [ ] **Step 5 — In-Car Validation**
+  - Implemented `TpmsUiState`, `TpmsViewModel`, adaptive portrait/landscape `CarTpmsDashboard` (4-wheel cards + top-down Focus 3 Canvas silhouette), `AdapterScreen` (paired Bluetooth devices, Android 12+ `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` permission handling, offline Mock scenarios), `SettingsScreen`, `ObdLogScreen`, `Focus3TpmsApp` (`ModalNavigationDrawer` + `TopAppBar` + `BoxWithConstraints` adaptive portrait/landscape dashboard), and `TpmsViewModelTest`.
+- [x] **Step 4.5 — Pre-Validation UI, Persistence, Logging & Release Workflow Polish**
+  - Implemented persistent rotating local OBD file logging & `.zip` export (`ADR-0001`), adaptive axle-aligned dashboard & keep-screen-on (`ADR-0002`), live freshness / stale / asleep sensor feedback & one-tap retry (`ADR-0003`), Bluetooth-first adapter picker & opt-in quick reconnect (`ADR-0004`), system Back navigation & dark slate/cyan palette (`ADR-0005`), `SharedPreferences` settings persistence & unit-aware validation (`ADR-0006`), smart-follow OBD log with filters & copy (`ADR-0007`), and standardized release workflow & agent runbooks (`ADR-0008`, `ADR-0009`).
+- [ ] **Step 5 — In-Car Validation & UI Polish**
   - Test on real Ford Focus 3 + OBD-II adapter; compare readings side-by-side with Torque Pro.
   - Harden edge cases (ignition off, sleeping TPMS sensors before rolling, reconnect on drop).
+  - Add **"About"** menu item & screen (app version/code from `BuildConfig`, creator info, GitHub repo & GPL-3.0 license, optional IPD reference).
 - [ ] **Step 6 — F-Droid Release**
-  - Run F-Droid compliance checks, add screenshots & Fastlane metadata, tag `v0.1.0`, and submit RFP / Merge Request to `fdroid/fdroiddata`.
+  - Run F-Droid compliance checks, add screenshots & Fastlane metadata, cut stable release `v0.1.0` (per [AGENTS.md](AGENTS.md)), and submit RFP / Merge Request to `fdroid/fdroiddata`.
 - [ ] **Step 7 — Standalone Wear OS App (`:wear`)**
   - Extract shared OBD-II / transport / domain logic into a `:core-obd` module (kept decoupled from phone UI starting in Step 3).
   - Add `:wear` module using 100% FOSS AndroidX Wear Compose (`androidx.wear.compose`), connecting directly to the OBD-II adapter over Bluetooth Classic (SPP/RFCOMM) with zero GMS (`play-services-wearable`) dependencies.
@@ -135,9 +141,6 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 
 ---
 
-## 7. Resolved Decisions
+## 7. Architecture Decision Records
 
-1. **Torque Pro Config:** Header `726`, PIDs `222813`–`222816`, no custom diagnostic init, formulas verified in [`docs/torque-pro-focus3-tpms.csv`](docs/torque-pro-focus3-tpms.csv).
-2. **Adapter & Transport:** ELM327 / Vgate vLinker FD+ over Bluetooth Classic (SPP/RFCOMM) first, plus `MockObdTransport`.
-3. **Identity & License:** `Focus 3 TPMS` (`io.github.dergachovda.focus3tpms`), `GPL-3.0-or-later`, `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`.
-4. **Form Factor:** Phone portrait and Android car head-unit landscape first; standalone Wear OS app (`:wear` + `:core-obd`, direct Bluetooth Classic, no GMS) planned as Step 7 after in-car validation.
+Accepted architecture, product, and workflow decisions (`ADR-0001`–`ADR-0025`) are recorded in [`docs/adr/index.md`](docs/adr/index.md). Active contributor guardrails, Git branching, release versioning, and runbooks live in [`AGENTS.md`](AGENTS.md).

@@ -1,0 +1,4 @@
+* Fix GitHub Actions Release APK workflow for GitHub Immutable Releases using gh release create.
+* Attach debug APK, release APK (CI-signed when secrets are configured, otherwise unsigned), and SHA256SUMS.txt.
+* Include Fastlane changelog notes in GitHub Release descriptions and back up workflow build artifacts.
+* Keep release signing strictly in CI so app/build.gradle.kts stays F-Droid-clean.

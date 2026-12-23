@@ -1,0 +1,4 @@
+* Stabilize wheel pressures with 25ms PID pacing, single retry on transient CAN errors, and 2-poll reading hold.
+* Detect Bluetooth adapter power loss immediately with real read timeouts, stopping polling and showing Retry.
+* Record local app telemetry (version, OS/device, settings, state transitions), chronological FIFO disk logs, and add an INFO log filter.
+* Publish signed release APKs via GitHub Actions CI.

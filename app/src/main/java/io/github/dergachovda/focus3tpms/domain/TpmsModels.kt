@@ -1,11 +1,29 @@
 package io.github.dergachovda.focus3tpms.domain
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 
 enum class PressureUnit(val label: String) {
     BAR("BAR"),
     PSI("PSI"),
-    KPA("kPa"),
+    KPA("kPa");
+
+    fun fromBar(bar: Double): Double = when (this) {
+        BAR -> bar
+        PSI -> bar * PSI_PER_BAR
+        KPA -> bar * KPA_PER_BAR
+    }
+
+    fun toBar(value: Double): Double = when (this) {
+        BAR -> value
+        PSI -> value / PSI_PER_BAR
+        KPA -> value / KPA_PER_BAR
+    }
+
+    companion object {
+        const val PSI_PER_BAR = 14.5
+        const val KPA_PER_BAR = 100.0
+    }
 }
 
 enum class PressureStatus {
@@ -17,9 +35,9 @@ enum class PressureStatus {
 }
 
 data class PressureThresholds(
-    val lowBar: Double = 1.9,
-    val warningLowBar: Double = 2.1,
-    val highBar: Double = 2.8,
+    val lowBar: Double = AppConfig.thresholds.lowBar,
+    val warningLowBar: Double = AppConfig.thresholds.warningLowBar,
+    val highBar: Double = AppConfig.thresholds.highBar,
 ) {
     init {
         require(lowBar > 0.0) { "lowBar must be positive" }
@@ -73,7 +91,10 @@ data class TpmsSnapshot(
 ) {
     operator fun get(wheel: Focus3TpmsConfig.Wheel): WheelReading? = readings[wheel]
 
-    fun isStale(nowMillis: Long, staleAfterMillis: Long = 15_000L): Boolean =
+    fun isStale(
+        nowMillis: Long,
+        staleAfterMillis: Long = AppConfig.dashboard.minStaleAfterMillis,
+    ): Boolean =
         (nowMillis - updatedAtMillis) > staleAfterMillis
 
     companion object {
@@ -96,6 +117,7 @@ data class ObdLogEntry(
     val timestampMillis: Long,
     val direction: Direction,
     val payload: String,
+    val id: Long = 0L,
 ) {
     enum class Direction {
         TX,

@@ -17,6 +17,7 @@ object UdsResponseParser {
         "STOPPED",
         "UNABLE TO CONNECT",
         "CAN ERROR",
+        "BUS BUSY",
         "BUS INIT",
         "BUFFER FULL",
         "DATA ERROR",
@@ -25,6 +26,18 @@ object UdsResponseParser {
         "LV RESET",
         "ERR",
     )
+
+    private val TRANSIENT_ADAPTER_ERRORS = setOf(
+        "CAN ERROR",
+        "BUS BUSY",
+        "STOPPED",
+        "BUFFER FULL",
+        "DATA ERROR",
+        "FB ERROR",
+    )
+
+    fun isTransientError(reason: String): Boolean =
+        reason.trim().uppercase() in TRANSIENT_ADAPTER_ERRORS
 
     private val ISO_TP_LINE_PREFIX = Regex("^\\s*[0-9A-Fa-f]+:\\s*")
     private val HEX_ONLY = Regex("^[0-9A-Fa-f]+$")

@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.transport
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import java.io.IOException
 
 /**
@@ -23,11 +24,21 @@ interface ObdTransport {
     suspend fun disconnect()
 
     companion object {
-        const val DEFAULT_TIMEOUT_MILLIS: Long = 3_000L
+        val DEFAULT_TIMEOUT_MILLIS: Long get() = AppConfig.obd.commandTimeoutMillis
     }
 }
 
-class ObdTransportException(
+open class ObdTransportException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
+
+class ObdDisconnectedException(
+    message: String,
+    cause: Throwable? = null,
+) : ObdTransportException(message, cause)
+
+class ObdTimeoutException(
+    message: String,
+    cause: Throwable? = null,
+) : ObdTransportException(message, cause)

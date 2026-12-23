@@ -1,0 +1,5 @@
+Initial stable release of Focus 3 TPMS for Ford Focus 3:
+* Real-time 4-wheel tire pressure dashboard (BAR, PSI, kPa) for phones and landscape car head-units.
+* Bluetooth Classic ELM327/vLinker OBD-II support with CAN retry resilience, disconnect detection, auto-reconnect, and offline Mock mode.
+* Customizable polling presets (3s-30s), pressure thresholds, OBD overrides, and local diagnostic log ZIP export.
+* 100% FOSS (GPL-3.0-or-later), zero proprietary SDKs.
