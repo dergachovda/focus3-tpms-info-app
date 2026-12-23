@@ -106,12 +106,18 @@ class TpmsViewModelTest {
         assertEquals(initial, viewModel.uiState.value.settings)
 
         viewModel.setUnit(PressureUnit.KPA)
+        viewModel.setPressureTextSize(PressureTextSize.EXTRA_LARGE)
+        viewModel.setDashboardBackground(DashboardBackgroundStyle.PURE_BLACK)
+        viewModel.setCarColor(CarSilhouetteColor.RACE_RED)
         viewModel.setPollingInterval(5_000L)
         viewModel.updateThresholds(lowBar = 1.7, warningLowBar = 2.05, highBar = 3.0)
         viewModel.updateObdConfig(" 726 ", " atsp0 ")
 
         val saved = repository.load()
         assertEquals(PressureUnit.KPA, saved.unit)
+        assertEquals(PressureTextSize.EXTRA_LARGE, saved.pressureTextSize)
+        assertEquals(DashboardBackgroundStyle.PURE_BLACK, saved.dashboardBackground)
+        assertEquals(CarSilhouetteColor.RACE_RED, saved.carColor)
         assertEquals(5_000L, saved.pollingIntervalMillis)
         assertEquals(1.7, saved.thresholds.lowBar, 0.0001)
         assertEquals(2.05, saved.thresholds.warningLowBar, 0.0001)

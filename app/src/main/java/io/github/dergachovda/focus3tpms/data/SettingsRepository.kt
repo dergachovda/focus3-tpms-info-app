@@ -7,6 +7,9 @@ import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
+import io.github.dergachovda.focus3tpms.ui.CarSilhouetteColor
+import io.github.dergachovda.focus3tpms.ui.DashboardBackgroundStyle
+import io.github.dergachovda.focus3tpms.ui.PressureTextSize
 import io.github.dergachovda.focus3tpms.ui.TpmsSettings
 
 interface SettingsRepository {
@@ -39,6 +42,18 @@ class SharedPreferencesSettingsRepository(
         val defaults = TpmsSettings()
         val unitName = prefs.getString(KEY_UNIT, defaults.unit.name)
         val unit = PressureUnit.entries.firstOrNull { it.name == unitName } ?: defaults.unit
+
+        val pressureTextSizeName = prefs.getString(KEY_PRESSURE_TEXT_SIZE, defaults.pressureTextSize.name)
+        val pressureTextSize = PressureTextSize.entries.firstOrNull { it.name == pressureTextSizeName }
+            ?: defaults.pressureTextSize
+
+        val backgroundName = prefs.getString(KEY_DASHBOARD_BACKGROUND, defaults.dashboardBackground.name)
+        val dashboardBackground = DashboardBackgroundStyle.entries.firstOrNull { it.name == backgroundName }
+            ?: defaults.dashboardBackground
+
+        val carColorName = prefs.getString(KEY_CAR_COLOR, defaults.carColor.name)
+        val carColor = CarSilhouetteColor.entries.firstOrNull { it.name == carColorName }
+            ?: defaults.carColor
 
         val pollingIntervalMillis = TpmsSettings.clampPollingInterval(
             prefs.getLong(KEY_POLLING_INTERVAL_MS, defaults.pollingIntervalMillis),
@@ -92,6 +107,9 @@ class SharedPreferencesSettingsRepository(
 
         return TpmsSettings(
             unit = unit,
+            pressureTextSize = pressureTextSize,
+            dashboardBackground = dashboardBackground,
+            carColor = carColor,
             thresholds = thresholds,
             pollingIntervalMillis = pollingIntervalMillis,
             obdHeader = obdHeader,
@@ -109,6 +127,9 @@ class SharedPreferencesSettingsRepository(
     override fun save(settings: TpmsSettings) {
         prefs.edit()
             .putString(KEY_UNIT, settings.unit.name)
+            .putString(KEY_PRESSURE_TEXT_SIZE, settings.pressureTextSize.name)
+            .putString(KEY_DASHBOARD_BACKGROUND, settings.dashboardBackground.name)
+            .putString(KEY_CAR_COLOR, settings.carColor.name)
             .putLong(KEY_POLLING_INTERVAL_MS, settings.pollingIntervalMillis)
             .putString(KEY_THRESHOLD_LOW_BAR, settings.thresholds.lowBar.toString())
             .putString(KEY_THRESHOLD_WARN_LOW_BAR, settings.thresholds.warningLowBar.toString())
@@ -138,6 +159,9 @@ class SharedPreferencesSettingsRepository(
         const val PREFS_NAME = "focus3_tpms_settings"
 
         private const val KEY_UNIT = "unit"
+        private const val KEY_PRESSURE_TEXT_SIZE = "pressure_text_size"
+        private const val KEY_DASHBOARD_BACKGROUND = "dashboard_background"
+        private const val KEY_CAR_COLOR = "car_color"
         private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"
         private const val KEY_THRESHOLD_LOW_BAR = "threshold_low_bar"
         private const val KEY_THRESHOLD_WARN_LOW_BAR = "threshold_warn_low_bar"

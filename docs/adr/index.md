@@ -19,9 +19,13 @@ Index of architectural decisions recorded for this project.
 | 0013 | accepted | Adapter Power-Loss Detection, Disconnect Propagation, and Read Timeouts | none | [0013-adapter-disconnect-detection.md](0013-adapter-disconnect-detection.md) |
 | 0014 | accepted | App Telemetry Logging, Lifecycle State Transitions, and Chronological Log Ordering | none | [0014-app-telemetry-ordered-logging.md](0014-app-telemetry-ordered-logging.md) |
 | 0015 | accepted | Return to Navigation Drawer on Back from Menu-Opened Screens | none | [0015-menu-back-navigation.md](0015-menu-back-navigation.md) |
+| 0016 | accepted | Configurable pressure text size presets | none | [0016-ui-pressure-text-size.md](0016-ui-pressure-text-size.md) |
 | 0017 | accepted | Update Polling Interval Presets to 3s, 5s, 10s, 15s, and 30s | none | [0017-polling-interval-presets.md](0017-polling-interval-presets.md) |
 | 0018 | accepted | Clean App Exit Action and Guaranteed OBD Disconnect on Close | none | [0018-app-exit.md](0018-app-exit.md) |
+| 0019 | accepted | Configurable dashboard background themes | none | [0019-dashboard-background-config.md](0019-dashboard-background-config.md) |
+| 0020 | accepted | Configurable Focus 3 car silhouette colors | none | [0020-car-color-config.md](0020-car-color-config.md) |
 | 0023 | accepted | Disable Swipe-to-Open Navigation Drawer (Icon Only) | none | [0023-disable-menu-swipe-gesture.md](0023-disable-menu-swipe-gesture.md) |
 | 0024 | accepted | Clean Echoed ATZ Banner and Tune Transient CAN Retry Backoff | none | [0024-elm327-banner-cleanup-and-retry-backoff.md](0024-elm327-banner-cleanup-and-retry-backoff.md) |
 | 0025 | accepted | Deduplicate Disconnect Errors, Normalize Device Model Telemetry, and Log App Lifecycle | none | [0025-diagnostic-log-dedup-device-and-lifecycle.md](0025-diagnostic-log-dedup-device-and-lifecycle.md) |
 | 0026 | accepted | Bilingual Community Post, Issue Templates, and Log Export Manuals | none | [0026-telegram-community-post-and-issue-reporting-guide.md](0026-telegram-community-post-and-issue-reporting-guide.md) |
+| 0029 | accepted | Right-aligned drawer and back-navigation focus restoration | none | [0029-fix-menu-drawer-side-and-focus-restoration.md](0029-fix-menu-drawer-side-and-focus-restoration.md) |

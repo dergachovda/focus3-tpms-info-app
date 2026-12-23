@@ -1,6 +1,8 @@
 package io.github.dergachovda.focus3tpms.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -33,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,7 +48,11 @@ import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.logging.LogStoreStats
+import io.github.dergachovda.focus3tpms.ui.CarSilhouetteColor
+import io.github.dergachovda.focus3tpms.ui.DashboardBackgroundStyle
+import io.github.dergachovda.focus3tpms.ui.PressureTextSize
 import io.github.dergachovda.focus3tpms.ui.TpmsSettings
+import io.github.dergachovda.focus3tpms.ui.components.DashboardAppearancePreview
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -155,6 +165,9 @@ fun SettingsScreen(
     isConnected: Boolean = false,
     logStoreStats: LogStoreStats = LogStoreStats(),
     onUnitSelected: (PressureUnit) -> Unit,
+    onPressureTextSizeSelected: (PressureTextSize) -> Unit = {},
+    onDashboardBackgroundSelected: (DashboardBackgroundStyle) -> Unit = {},
+    onCarColorSelected: (CarSilhouetteColor) -> Unit = {},
     onPollingIntervalSelected: (Long) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
     onAutoConnectLastAdapterChanged: (Boolean) -> Unit = {},
@@ -229,6 +242,88 @@ fun SettingsScreen(
                                 onClick = { onUnitSelected(unit) },
                                 label = { Text(unit.label) },
                             )
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Dashboard Appearance",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    DashboardAppearancePreview(
+                        backgroundStyle = settings.dashboardBackground,
+                        carColor = settings.carColor,
+                        pressureTextSize = settings.pressureTextSize,
+                        unit = settings.unit,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Pressure Text Size",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PressureTextSize.entries.forEach { size ->
+                                FilterChip(
+                                    selected = settings.pressureTextSize == size,
+                                    onClick = { onPressureTextSizeSelected(size) },
+                                    label = { Text(size.label) },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Dashboard Background",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DashboardBackgroundStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = settings.dashboardBackground == style,
+                                    onClick = { onDashboardBackgroundSelected(style) },
+                                    leadingIcon = {
+                                        ColorSwatchDot(Color(style.swatchHex))
+                                    },
+                                    label = { Text(style.label) },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Car Silhouette Color",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CarSilhouetteColor.entries.forEach { colorOption ->
+                                FilterChip(
+                                    selected = settings.carColor == colorOption,
+                                    onClick = { onCarColorSelected(colorOption) },
+                                    leadingIcon = {
+                                        ColorSwatchDot(Color(colorOption.swatchHex))
+                                    },
+                                    label = { Text(colorOption.label) },
+                                )
+                            }
                         }
                     }
                 }
@@ -638,4 +733,15 @@ fun SettingsScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+}
+
+@Composable
+private fun ColorSwatchDot(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(14.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), CircleShape),
+    )
 }

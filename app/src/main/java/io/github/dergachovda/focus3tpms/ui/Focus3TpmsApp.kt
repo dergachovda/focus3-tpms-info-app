@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,10 +44,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -76,11 +81,30 @@ fun Focus3TpmsApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isExiting by remember { mutableStateOf(false) }
+    var lastOpenedMenuTab by remember { mutableStateOf<AppTab?>(null) }
+    var restoredMenuTab by remember { mutableStateOf<AppTab?>(null) }
+    val drawerItemFocusRequesters = remember {
+        AppTab.entries.associateWith { FocusRequester() }
+    }
 
     LaunchedEffect(Unit) {
         tryAutoConnectOnLaunch(context, viewModel)
+    }
+
+    LaunchedEffect(drawerState.currentValue, restoredMenuTab) {
+        when (drawerState.currentValue) {
+            DrawerValue.Open -> {
+                restoredMenuTab?.let { tab ->
+                    runCatching { drawerItemFocusRequesters.getValue(tab).requestFocus() }
+                }
+            }
+            DrawerValue.Closed -> {
+                restoredMenuTab = null
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -98,9 +122,13 @@ fun Focus3TpmsApp(
     }
 
     fun navigateBack() {
+        val tabToRestore = lastOpenedMenuTab
         val shouldReopenMenu = viewModel.navigateBackToDashboard()
         if (shouldReopenMenu) {
+            restoredMenuTab = tabToRestore
             scope.launch { drawerState.open() }
+        } else {
+            restoredMenuTab = null
         }
     }
 
@@ -112,80 +140,98 @@ fun Focus3TpmsApp(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
-        drawerContent = {
-            ModalDrawerSheet {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Focus 3 TPMS",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-                Text(
-                    text = state.activeAdapterName ?: state.statusMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(8.dp))
-
-                AppTab.entries.forEach { tab ->
-                    NavigationDrawerItem(
-                        icon = { Icon(tab.icon(), contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        selected = state.activeTab == tab,
-                        onClick = {
-                            viewModel.selectTab(tab, fromMenu = tab != AppTab.DASHBOARD)
-                            scope.launch { drawerState.close() }
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(8.dp))
-                NavigationDrawerItem(
-                    icon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Exit",
+    // Flip layout direction around ModalNavigationDrawer so it slides from the right
+    // to match the right-aligned menu button, while keeping inner content in original direction.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = drawerState.isOpen,
+            drawerContent = {
+                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                    ModalDrawerSheet {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Focus 3 TPMS",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                         )
-                    },
-                    label = { Text("Exit") },
-                    selected = false,
-                    onClick = {
-                        if (!isExiting) {
-                            isExiting = true
-                            scope.launch {
-                                drawerState.close()
-                                viewModel.shutdownForExit()
-                                context.findActivity()?.finishAndRemoveTask()
+                        Text(
+                            text = state.activeAdapterName ?: state.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        AppTab.entries.forEach { tab ->
+                            val isSelected = if (restoredMenuTab != null) {
+                                tab == restoredMenuTab
+                            } else {
+                                state.activeTab == tab
                             }
+                            NavigationDrawerItem(
+                                icon = { Icon(tab.icon(), contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                                selected = isSelected,
+                                onClick = {
+                                    lastOpenedMenuTab = if (tab != AppTab.DASHBOARD) tab else null
+                                    restoredMenuTab = null
+                                    viewModel.selectTab(tab, fromMenu = tab != AppTab.DASHBOARD)
+                                    scope.launch { drawerState.close() }
+                                },
+                                modifier = Modifier
+                                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    .focusRequester(drawerItemFocusRequesters.getValue(tab)),
+                            )
                         }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-        },
-    ) {
-        if (state.activeTab == AppTab.DASHBOARD) {
-            CarTpmsDashboard(
-                state = state,
-                onOpenMenu = { scope.launch { drawerState.open() } },
-                onOpenAdapterPicker = { viewModel.selectTab(AppTab.ADAPTER, fromMenu = false) },
-                onRetryConnection = viewModel::retryLastConnection,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
+
+                        Spacer(modifier = Modifier.weight(1f))
+                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(8.dp))
+                        NavigationDrawerItem(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                    contentDescription = "Exit",
+                                )
+                            },
+                            label = { Text("Exit") },
+                            selected = false,
+                            onClick = {
+                                if (!isExiting) {
+                                    isExiting = true
+                                    scope.launch {
+                                        drawerState.close()
+                                        viewModel.shutdownForExit()
+                                        context.findActivity()?.finishAndRemoveTask()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            },
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                if (state.activeTab == AppTab.DASHBOARD) {
+                    CarTpmsDashboard(
+                        state = state,
+                        onOpenMenu = {
+                            restoredMenuTab = null
+                            scope.launch { drawerState.open() }
+                        },
+                        onOpenAdapterPicker = { viewModel.selectTab(AppTab.ADAPTER, fromMenu = false) },
+                        onRetryConnection = viewModel::retryLastConnection,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 topBar = {
@@ -222,6 +268,9 @@ fun Focus3TpmsApp(
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         logStoreStats = state.logStoreStats,
                         onUnitSelected = viewModel::setUnit,
+                        onPressureTextSizeSelected = viewModel::setPressureTextSize,
+                        onDashboardBackgroundSelected = viewModel::setDashboardBackground,
+                        onCarColorSelected = viewModel::setCarColor,
                         onPollingIntervalSelected = viewModel::setPollingInterval,
                         onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
                         onAutoConnectLastAdapterChanged = viewModel::setAutoConnectLastAdapter,
@@ -238,6 +287,8 @@ fun Focus3TpmsApp(
                     )
                     AppTab.DASHBOARD -> Unit
                 }
+            }
+        }
             }
         }
     }

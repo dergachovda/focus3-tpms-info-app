@@ -125,6 +125,21 @@ class TpmsViewModel(
         logInfo("Setting changed | unit=${unit.label}")
     }
 
+    fun setPressureTextSize(size: PressureTextSize) {
+        updateSettings { it.copy(pressureTextSize = size) }
+        logInfo("Setting changed | textSize=${size.name}")
+    }
+
+    fun setDashboardBackground(style: DashboardBackgroundStyle) {
+        updateSettings { it.copy(dashboardBackground = style) }
+        logInfo("Setting changed | bg=${style.name}")
+    }
+
+    fun setCarColor(color: CarSilhouetteColor) {
+        updateSettings { it.copy(carColor = color) }
+        logInfo("Setting changed | carColor=${color.name}")
+    }
+
     fun setPollingInterval(intervalMillis: Long) {
         val clamped = TpmsSettings.clampPollingInterval(intervalMillis)
         val previous = _uiState.value.settings.pollingIntervalMillis
@@ -590,7 +605,9 @@ class TpmsViewModel(
     }
 
     private fun formatSettingsSummary(settings: TpmsSettings): String =
-        "unit=${settings.unit.label} poll=${settings.pollingIntervalMillis}ms " +
+        "unit=${settings.unit.label} textSize=${settings.pressureTextSize.name} " +
+            "bg=${settings.dashboardBackground.name} carColor=${settings.carColor.name} " +
+            "poll=${settings.pollingIntervalMillis}ms " +
             "header=${settings.obdHeader} proto=${settings.protocolCommand} " +
             "keepScreenOn=${settings.keepScreenOnWhenConnected} autoConnect=${settings.autoConnectLastAdapter} " +
             "debugLog=${settings.debugLoggingEnabled} retention=${settings.logRetentionDays}d " +
