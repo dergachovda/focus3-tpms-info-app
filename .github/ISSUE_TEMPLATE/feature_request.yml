@@ -1,0 +1,35 @@
+name: "Feature Request / Запропонувати функцію"
+description: "Suggest an idea or improvement / Запропонувати ідею або покращення"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for Focus 3 TPMS? Share it below! / Маєте ідею для Focus 3 TPMS? Поділіться нижче!
+        - [Reporting Guide (EN)](https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES.md)
+        - [Інструкція (UK)](https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES_UK.md)
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem or Use Case / Проблема або сценарій використання"
+      description: "What problem does this solve or when would you use it? / Яку задачу це вирішує або в якій ситуації буде корисним?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: "Proposed Solution / Запропоноване рішення"
+      description: "Describe how you'd like it to work. / Опишіть, як би ви хотіли, щоб це працювало."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Additional Context / Додатковий контекст"
+      description: "Screenshots, sketches, known OBD-II PIDs, or head-unit screen size. / Скриншоти, приклади, відомі OBD-II PID або роздільна здатність магнітоли."
+    validations:
+      required: false

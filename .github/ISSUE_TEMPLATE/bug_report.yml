@@ -1,0 +1,82 @@
+name: "Bug Report / Повідомити про помилку"
+description: "Report a bug or OBD-II / adapter issue / Повідомити про помилку або проблему з адаптером"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! / Дякуємо, що допомагаєте покращувати Focus 3 TPMS!
+        - [Reporting & Log Export Guide (EN)](https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES.md)
+        - [Інструкція: репорти та експорт логів (UK)](https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES_UK.md)
+
+  - type: input
+    id: app_version
+    attributes:
+      label: "App Version / Версія застосунку"
+      placeholder: "e.g. v1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: device_and_android
+    attributes:
+      label: "Phone or Android Head Unit & Android Version / Смартфон або магнітола та версія Android"
+      placeholder: "e.g. Pixel 7 (Android 15) or Teyes CC3 (Android 10)"
+    validations:
+      required: true
+
+  - type: input
+    id: adapter_model
+    attributes:
+      label: "OBD-II Adapter Model / Модель OBD-II адаптера"
+      placeholder: "e.g. Vgate vLinker FD+, ELM327 v1.5 BT"
+    validations:
+      required: false
+
+  - type: input
+    id: vehicle_details
+    attributes:
+      label: "Vehicle Details / Автомобіль"
+      placeholder: "e.g. Ford Focus 3 2016 Titanium (EU/US)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "What Happened? / Що сталося?"
+      description: "Describe the issue clearly, including expected vs actual behavior. / Опишіть проблему: що очікували і що сталося насправді."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to Reproduce / Кроки для відтворення"
+      placeholder: |
+        1. Open Adapter screen / Відкрити екран Adapter
+        2. Connect to ... / Підключитися до ...
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs_and_screenshots
+    attributes:
+      label: "Diagnostic Logs & Screenshots / Діагностичні логи та скриншоти"
+      description: |
+        For Bluetooth/OBD issues, enable `Settings -> Developer & Diagnostics -> Debug Mode`, reproduce the issue, tap **Send Logs to Dev Team**, save `focus3-tpms-logs-*.zip`, and drag & drop it here (or paste a snippet from `OBD Log -> Copy`).
+        Для проблем із Bluetooth/OBD увімкніть `Settings -> Developer & Diagnostics -> Debug Mode`, відтворіть проблему, натисніть **Send Logs to Dev Team**, збережіть `focus3-tpms-logs-*.zip` і перетягніть його сюди (або вставте фрагмент з `OBD Log -> Copy`).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Diagnostics Checklist / Перевірка діагностики"
+      options:
+        - label: "Debug Mode was enabled before reproducing / Debug Mode був увімкнений перед відтворенням"
+          required: false
+        - label: "Logs attached (.zip / snippet) or sent via email / Логи прикріплені (.zip / текст) або надіслані поштою"
+          required: false
