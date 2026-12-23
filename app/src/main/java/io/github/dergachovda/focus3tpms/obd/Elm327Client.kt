@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.obd
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.TpmsSnapshot
 import io.github.dergachovda.focus3tpms.domain.WheelReading
@@ -44,12 +45,7 @@ class Elm327Client(
             } else {
                 ObdTransport.DEFAULT_TIMEOUT_MILLIS
             }
-            val raw = try {
-                sendLogged(wheel.pid, timeoutMillis = timeout)
-            } catch (e: ObdTransportException) {
-                log(ObdLogEntry.Direction.ERROR, "${wheel.shortName}: ${e.message ?: "Transport error"}")
-                throw e
-            }
+            val raw = sendLogged(wheel.pid, timeoutMillis = timeout)
             hasCompletedFirstObdQuery = true
 
             when (val parsed = UdsResponseParser.parseMode22TwoBytePayload(wheel.pid, raw)) {
@@ -125,13 +121,13 @@ class Elm327Client(
     }
 
     companion object {
-        const val DEFAULT_PROTOCOL_COMMAND: String = "ATSP0"
-        const val DEFAULT_ADAPTER_BANNER: String = "ELM327"
-        const val RESET_TIMEOUT_MILLIS: Long = 5_000L
-        const val FIRST_OBD_COMMAND_TIMEOUT_MILLIS: Long = 5_000L
-        const val DEFAULT_INTER_COMMAND_DELAY_MILLIS: Long = 25L
-        const val DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS: Long = 150L
-        const val DEFAULT_MAX_TRANSIENT_RETRIES: Int = 1
+        val DEFAULT_PROTOCOL_COMMAND: String get() = AppConfig.obd.protocolCommand
+        val DEFAULT_ADAPTER_BANNER: String get() = AppConfig.obd.defaultAdapterBanner
+        val RESET_TIMEOUT_MILLIS: Long get() = AppConfig.obd.resetTimeoutMillis
+        val FIRST_OBD_COMMAND_TIMEOUT_MILLIS: Long get() = AppConfig.obd.firstCommandTimeoutMillis
+        val DEFAULT_INTER_COMMAND_DELAY_MILLIS: Long get() = AppConfig.obd.interCommandDelayMillis
+        val DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS: Long get() = AppConfig.obd.transientRetryDelayMillis
+        val DEFAULT_MAX_TRANSIENT_RETRIES: Int get() = AppConfig.obd.maxTransientRetries
 
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val ECHOED_ATZ_REGEX = Regex("^ATZ(?:\\s+|$)", RegexOption.IGNORE_CASE)

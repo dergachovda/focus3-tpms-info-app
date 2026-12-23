@@ -174,9 +174,11 @@ class Elm327ClientTest {
             }
         }
 
+        val logs = mutableListOf<ObdLogEntry>()
         val client = Elm327Client(
             transport = transport,
             interCommandDelayMillis = 0L,
+            onLog = { logs += it },
         )
         transport.connect()
         client.initialize()
@@ -190,6 +192,7 @@ class Elm327ClientTest {
 
         assertNotNull(caught)
         assertEquals(listOf("222813", "222814"), sentCommands.drop(6))
+        assertTrue(logs.none { it.direction == ObdLogEntry.Direction.ERROR })
     }
 
     @Test

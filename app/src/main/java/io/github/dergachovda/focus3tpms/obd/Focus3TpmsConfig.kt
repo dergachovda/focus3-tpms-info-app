@@ -1,10 +1,12 @@
 package io.github.dergachovda.focus3tpms.obd
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
+
 /**
  * Verified Ford Focus 3 TPMS configuration (source: docs/torque-pro-focus3-tpms.csv).
  */
 object Focus3TpmsConfig {
-    const val OBD_HEADER: String = "726"
+    val OBD_HEADER: String get() = AppConfig.obd.header
 
     enum class Wheel(
         val shortName: String,

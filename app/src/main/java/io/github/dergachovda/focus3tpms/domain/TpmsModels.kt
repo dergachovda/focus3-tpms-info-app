@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.domain
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig
 
 enum class PressureUnit(val label: String) {
@@ -34,9 +35,9 @@ enum class PressureStatus {
 }
 
 data class PressureThresholds(
-    val lowBar: Double = 1.9,
-    val warningLowBar: Double = 2.1,
-    val highBar: Double = 2.8,
+    val lowBar: Double = AppConfig.thresholds.lowBar,
+    val warningLowBar: Double = AppConfig.thresholds.warningLowBar,
+    val highBar: Double = AppConfig.thresholds.highBar,
 ) {
     init {
         require(lowBar > 0.0) { "lowBar must be positive" }
@@ -90,7 +91,10 @@ data class TpmsSnapshot(
 ) {
     operator fun get(wheel: Focus3TpmsConfig.Wheel): WheelReading? = readings[wheel]
 
-    fun isStale(nowMillis: Long, staleAfterMillis: Long = 15_000L): Boolean =
+    fun isStale(
+        nowMillis: Long,
+        staleAfterMillis: Long = AppConfig.dashboard.minStaleAfterMillis,
+    ): Boolean =
         (nowMillis - updatedAtMillis) > staleAfterMillis
 
     companion object {

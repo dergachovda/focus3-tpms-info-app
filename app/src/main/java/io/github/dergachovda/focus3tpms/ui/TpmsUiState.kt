@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.ui
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
@@ -34,22 +35,33 @@ data class PairedDeviceUi(
 )
 
 data class TpmsSettings(
-    val unit: PressureUnit = PressureUnit.BAR,
+    val unit: PressureUnit = AppConfig.display.defaultUnit,
     val thresholds: PressureThresholds = PressureThresholds(),
-    val pollingIntervalMillis: Long = 2_000L,
+    val pollingIntervalMillis: Long = DEFAULT_POLLING_INTERVAL_MS,
     val obdHeader: String = Focus3TpmsConfig.OBD_HEADER,
     val protocolCommand: String = Elm327Client.DEFAULT_PROTOCOL_COMMAND,
-    val keepScreenOnWhenConnected: Boolean = true,
+    val keepScreenOnWhenConnected: Boolean = AppConfig.display.keepScreenOnWhenConnected,
     val lastAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
-    val autoConnectLastAdapter: Boolean = false,
-    val debugLoggingEnabled: Boolean = false,
-    val logRetentionDays: Int = 7,
-    val maskMacOnExport: Boolean = true,
-)
+    val autoConnectLastAdapter: Boolean = AppConfig.display.autoConnectLastAdapter,
+    val debugLoggingEnabled: Boolean = AppConfig.logging.debugEnabled,
+    val logRetentionDays: Int = AppConfig.logging.retentionDefaultDays,
+    val maskMacOnExport: Boolean = AppConfig.logging.maskMacOnExport,
+) {
+    companion object {
+        val MIN_POLLING_INTERVAL_MS: Long get() = AppConfig.polling.minMillis
+        val MAX_POLLING_INTERVAL_MS: Long get() = AppConfig.polling.maxMillis
+        val DEFAULT_POLLING_INTERVAL_MS: Long get() = AppConfig.polling.defaultMillis
+        val POLLING_INTERVAL_PRESETS_MS: List<Long> get() = AppConfig.polling.presetsMillis
+
+        fun clampPollingInterval(intervalMillis: Long): Long =
+            intervalMillis.coerceIn(MIN_POLLING_INTERVAL_MS, MAX_POLLING_INTERVAL_MS)
+    }
+}
 
 data class TpmsUiState(
     val activeTab: AppTab = AppTab.DASHBOARD,
+    val openedFromMenu: Boolean = false,
     val connectionStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val activeAdapterName: String? = null,
     val activeAdapterAddress: String? = null,

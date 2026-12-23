@@ -2,6 +2,7 @@ package io.github.dergachovda.focus3tpms.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.obd.Elm327Client
@@ -39,9 +40,9 @@ class SharedPreferencesSettingsRepository(
         val unitName = prefs.getString(KEY_UNIT, defaults.unit.name)
         val unit = PressureUnit.entries.firstOrNull { it.name == unitName } ?: defaults.unit
 
-        val pollingIntervalMillis = prefs
-            .getLong(KEY_POLLING_INTERVAL_MS, defaults.pollingIntervalMillis)
-            .coerceIn(MIN_POLLING_INTERVAL_MS, MAX_POLLING_INTERVAL_MS)
+        val pollingIntervalMillis = TpmsSettings.clampPollingInterval(
+            prefs.getLong(KEY_POLLING_INTERVAL_MS, defaults.pollingIntervalMillis),
+        )
 
         val thresholds = loadThresholds(defaults.thresholds)
 
@@ -82,7 +83,7 @@ class SharedPreferencesSettingsRepository(
 
         val logRetentionDays = prefs
             .getInt(KEY_LOG_RETENTION_DAYS, defaults.logRetentionDays)
-            .coerceIn(MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS)
+            .coerceIn(AppConfig.logging.retentionMinDays, AppConfig.logging.retentionMaxDays)
 
         val maskMacOnExport = prefs.getBoolean(
             KEY_MASK_MAC_ON_EXPORT,
@@ -135,11 +136,6 @@ class SharedPreferencesSettingsRepository(
 
     companion object {
         const val PREFS_NAME = "focus3_tpms_settings"
-
-        private const val MIN_POLLING_INTERVAL_MS = 500L
-        private const val MAX_POLLING_INTERVAL_MS = 15_000L
-        private const val MIN_LOG_RETENTION_DAYS = 1
-        private const val MAX_LOG_RETENTION_DAYS = 365
 
         private const val KEY_UNIT = "unit"
         private const val KEY_POLLING_INTERVAL_MS = "polling_interval_ms"

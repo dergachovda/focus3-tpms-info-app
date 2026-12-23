@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.PressureThresholds
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.logging.LogStoreStats
@@ -145,6 +148,7 @@ internal fun validateObdConfigInput(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: TpmsSettings,
@@ -240,12 +244,12 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1_000L to "1s", 2_000L to "2s", 3_000L to "3s", 5_000L to "5s").forEach { (ms, label) ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TpmsSettings.POLLING_INTERVAL_PRESETS_MS.forEach { ms ->
                             FilterChip(
                                 selected = settings.pollingIntervalMillis == ms,
                                 onClick = { onPollingIntervalSelected(ms) },
-                                label = { Text(label) },
+                                label = { Text("${ms / 1_000L}s") },
                             )
                         }
                     }
@@ -403,7 +407,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Ford Focus 3 defaults: Header 726, Protocol ATSP0 (or ATSP6 for 11-bit 500 kbps CAN). Reconnect after changing.",
+                        text = "Ford Focus 3 defaults: Header ${AppConfig.obd.header}, Protocol ${AppConfig.obd.protocolCommand} (or ATSP6 for 11-bit 500 kbps CAN). Reconnect after changing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -529,11 +533,11 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Medium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1 to "1d", 7 to "7d", 30 to "30d", 90 to "90d").forEach { (days, label) ->
+                            AppConfig.logging.retentionPresetsDays.forEach { days ->
                                 FilterChip(
                                     selected = settings.logRetentionDays == days,
                                     onClick = { onLogRetentionDaysSelected(days) },
-                                    label = { Text(label) },
+                                    label = { Text("${days}d") },
                                 )
                             }
                         }

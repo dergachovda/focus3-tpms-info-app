@@ -3,6 +3,7 @@ package io.github.dergachovda.focus3tpms.ui
 import android.bluetooth.BluetoothDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.data.InMemorySettingsRepository
 import io.github.dergachovda.focus3tpms.data.SettingsRepository
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
@@ -21,10 +22,11 @@ import io.github.dergachovda.focus3tpms.transport.MockObdTransport
 import io.github.dergachovda.focus3tpms.transport.ObdTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 
@@ -64,16 +67,17 @@ class TpmsViewModel(
     private var pollingJob: Job? = null
     private var nextLogId: Long = 1L
     private val logWriteChannel = Channel<PendingLogWrite>(Channel.UNLIMITED)
+    private val pollingIntervalChangedChannel = Channel<Unit>(Channel.CONFLATED)
+    private val logWriterJob: Job = viewModelScope.launch(ioDispatcher) {
+        localLogStore.pruneExpired(_uiState.value.settings.logRetentionDays)
+        refreshLogStoreStats()
+        for (request in logWriteChannel) {
+            localLogStore.write(request.entry, includeRawTraffic = request.includeRawTraffic)
+            refreshLogStoreStats()
+        }
+    }
 
     init {
-        viewModelScope.launch(ioDispatcher) {
-            localLogStore.pruneExpired(_uiState.value.settings.logRetentionDays)
-            refreshLogStoreStats()
-            for (request in logWriteChannel) {
-                localLogStore.write(request.entry, includeRawTraffic = request.includeRawTraffic)
-                refreshLogStoreStats()
-            }
-        }
         logInfo("App started | ${appTelemetry.formatSummary()}")
         logInfo("Settings loaded | ${formatSettingsSummary(_uiState.value.settings)}")
     }
@@ -88,8 +92,32 @@ class TpmsViewModel(
         updatedSettings?.let(settingsRepository::save)
     }
 
-    fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(activeTab = tab) }
+    fun selectTab(tab: AppTab, fromMenu: Boolean = false) {
+        _uiState.update {
+            it.copy(
+                activeTab = tab,
+                openedFromMenu = tab != AppTab.DASHBOARD && fromMenu,
+            )
+        }
+    }
+
+    fun navigateBackToDashboard(): Boolean {
+        val shouldReopenMenu = _uiState.value.openedFromMenu
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.DASHBOARD,
+                openedFromMenu = false,
+            )
+        }
+        return shouldReopenMenu
+    }
+
+    fun onAppForegrounded() {
+        logInfo("App foregrounded | status=${_uiState.value.connectionStatus}")
+    }
+
+    fun onAppBackgrounded() {
+        logInfo("App backgrounded | status=${_uiState.value.connectionStatus}")
     }
 
     fun setUnit(unit: PressureUnit) {
@@ -98,9 +126,13 @@ class TpmsViewModel(
     }
 
     fun setPollingInterval(intervalMillis: Long) {
-        val clamped = intervalMillis.coerceIn(500L, 15_000L)
+        val clamped = TpmsSettings.clampPollingInterval(intervalMillis)
+        val previous = _uiState.value.settings.pollingIntervalMillis
         updateSettings { it.copy(pollingIntervalMillis = clamped) }
         logInfo("Setting changed | poll=${clamped}ms")
+        if (clamped != previous) {
+            pollingIntervalChangedChannel.trySend(Unit)
+        }
     }
 
     fun setKeepScreenOnWhenConnected(enabled: Boolean) {
@@ -364,8 +396,12 @@ class TpmsViewModel(
                         connectionStatus = ConnectionStatus.CONNECTED,
                         statusMessage = "Connected • $adapterBanner",
                         activeTab = AppTab.DASHBOARD,
+                        openedFromMenu = false,
                     )
                 }
+
+                // Drain any stale interval-change signal emitted before this session connected.
+                pollingIntervalChangedChannel.tryReceive()
 
                 while (isActive) {
                     val freshSnapshot = client.readAllWheels()
@@ -427,11 +463,16 @@ class TpmsViewModel(
                             ),
                         )
                     }
-                    delay(_uiState.value.settings.pollingIntervalMillis)
+                    withTimeoutOrNull(_uiState.value.settings.pollingIntervalMillis) {
+                        pollingIntervalChangedChannel.receive()
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive) {
+                    throw CancellationException("Session cancelled", e)
+                }
                 val currentStatus = _uiState.value.connectionStatus
                 appendLog(
                     ObdLogEntry(
@@ -485,6 +526,43 @@ class TpmsViewModel(
         }
     }
 
+    suspend fun shutdownForExit() {
+        val jobToStop = pollingJob
+        pollingJob = null
+        jobToStop?.cancel()
+
+        val transportToClose = activeTransport
+        activeTransport = null
+        val prevStatus = _uiState.value.connectionStatus
+        val prevAdapter = _uiState.value.activeAdapterName
+
+        _uiState.update {
+            it.copy(
+                connectionStatus = ConnectionStatus.DISCONNECTED,
+                activeAdapterName = null,
+                activeAdapterAddress = null,
+                isMockMode = false,
+                statusMessage = "Disconnected",
+            )
+        }
+
+        withContext(ioDispatcher) {
+            runCatching { transportToClose?.disconnect() }
+            withTimeoutOrNull(SHUTDOWN_TIMEOUT_MILLIS) {
+                jobToStop?.join()
+            }
+            if (prevStatus != ConnectionStatus.DISCONNECTED) {
+                val adapterSuffix = prevAdapter?.let { " adapter=$it" }.orEmpty()
+                logInfo("State: $prevStatus -> DISCONNECTED | reason=exit$adapterSuffix")
+            }
+            logInfo("App exiting")
+            logWriteChannel.close()
+            withTimeoutOrNull(SHUTDOWN_TIMEOUT_MILLIS) {
+                logWriterJob.join()
+            }
+        }
+    }
+
     fun clearLogs() {
         _uiState.update { it.copy(logs = emptyList()) }
     }
@@ -523,15 +601,24 @@ class TpmsViewModel(
     private fun formatBar(bar: Double?): String =
         if (bar == null) "--" else String.format(Locale.US, "%.2f", bar)
 
-    override fun onCleared() {
+    public override fun onCleared() {
         pollingJob?.cancel()
+        pollingJob = null
+        val transportToClose = activeTransport
+        activeTransport = null
         logWriteChannel.close()
+        if (transportToClose != null) {
+            CoroutineScope(SupervisorJob() + ioDispatcher).launch {
+                runCatching { transportToClose.disconnect() }
+            }
+        }
         super.onCleared()
     }
 
     companion object {
-        private const val MAX_LOG_ENTRIES = 200
-        internal const val MAX_TRANSIENT_HOLD_POLLS = 2
+        private val MAX_LOG_ENTRIES: Int get() = AppConfig.logging.maxUiEntries
+        private val SHUTDOWN_TIMEOUT_MILLIS: Long get() = AppConfig.lifecycle.shutdownTimeoutMillis
+        internal val MAX_TRANSIENT_HOLD_POLLS: Int get() = AppConfig.obd.maxTransientHoldPolls
     }
 }
 

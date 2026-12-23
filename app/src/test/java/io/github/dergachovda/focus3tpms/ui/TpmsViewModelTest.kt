@@ -127,7 +127,7 @@ class TpmsViewModelTest {
         val defaults = TpmsSettings(
             unit = PressureUnit.BAR,
             thresholds = PressureThresholds(),
-            pollingIntervalMillis = 2_000L,
+            pollingIntervalMillis = 3_000L,
             obdHeader = Focus3TpmsConfig.OBD_HEADER,
             protocolCommand = Elm327Client.DEFAULT_PROTOCOL_COMMAND,
         )
@@ -177,7 +177,7 @@ class TpmsViewModelTest {
 
         try {
             viewModel.startSession(transport = mockTransport, isMock = true)
-            advanceTimeBy(60_000L)
+            advanceTimeBy(90_000L)
             runCurrent()
 
             val logs = viewModel.uiState.value.logs
@@ -572,32 +572,32 @@ class TpmsViewModelTest {
             val initialTimestamp = initialRf.timestampMillis
 
             // Poll 2 (1st consecutive RF failure): held with original timestamp
-            nowMillis += 2_000L
-            advanceTimeBy(2_200L)
+            nowMillis += 3_000L
+            advanceTimeBy(3_300L)
             runCurrent()
             val held1 = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
             assertTrue(held1.isAvailable)
             assertEquals(initialTimestamp, held1.timestampMillis)
 
             // Poll 3 (2nd consecutive RF failure): still held
-            nowMillis += 2_000L
-            advanceTimeBy(2_200L)
+            nowMillis += 3_000L
+            advanceTimeBy(3_300L)
             runCurrent()
             val held2 = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
             assertTrue(held2.isAvailable)
             assertEquals(initialTimestamp, held2.timestampMillis)
 
             // Poll 4 (3rd consecutive RF failure): exceeds MAX_TRANSIENT_HOLD_POLLS -> NO_DATA / error
-            nowMillis += 2_000L
-            advanceTimeBy(2_200L)
+            nowMillis += 3_000L
+            advanceTimeBy(3_300L)
             runCurrent()
             val expired = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
             assertFalse(expired.isAvailable)
             assertEquals("CAN ERROR", expired.error)
 
             // Poll 5: recovers cleanly
-            nowMillis += 2_000L
-            advanceTimeBy(2_200L)
+            nowMillis += 3_000L
+            advanceTimeBy(3_300L)
             runCurrent()
             val recovered = viewModel.uiState.value.snapshot[Wheel.FRONT_RIGHT]!!
             assertTrue(recovered.isAvailable)
@@ -656,7 +656,7 @@ class TpmsViewModelTest {
             assertEquals(20_000L, firstUpdatedAt)
 
             nowMillis = 30_000L
-            advanceTimeBy(2_200L)
+            advanceTimeBy(3_300L)
             runCurrent()
             assertEquals(firstUpdatedAt, viewModel.uiState.value.snapshot.updatedAtMillis)
         } finally {
@@ -725,7 +725,7 @@ class TpmsViewModelTest {
             assertTrue(viewModel.uiState.value.snapshot[Wheel.FRONT_LEFT]!!.isAvailable)
 
             // Next poll hits ObdDisconnectedException -> immediately stops polling and enters ERROR
-            advanceTimeBy(2_200L)
+            advanceTimeBy(3_300L)
             runCurrent()
 
             val errorState = viewModel.uiState.value
@@ -734,6 +734,7 @@ class TpmsViewModelTest {
             assertTrue(errorState.canRetry)
             assertTrue(errorState.snapshot[Wheel.FRONT_LEFT]!!.isAvailable)
             assertTrue(disconnectCount >= 1)
+            assertEquals(1, errorState.logs.count { it.direction == ObdLogEntry.Direction.ERROR })
 
             // Advance further time; no additional poll calls should happen on the dead socket
             val callsAtError = pollCallsAfterDisconnect
@@ -863,5 +864,182 @@ class TpmsViewModelTest {
             advanceTimeBy(100L)
             runCurrent()
         }
+    }
+
+    @Test
+    fun `onAppForegrounded and onAppBackgrounded persist INFO lifecycle logs even when debug mode is off`() = runTest(testDispatcher) {
+        val written = mutableListOf<Pair<ObdLogEntry, Boolean>>()
+        val spyStore = object : LocalLogStore {
+            override fun write(entry: ObdLogEntry, includeRawTraffic: Boolean) {
+                written += entry to includeRawTraffic
+            }
+
+            override fun pruneExpired(retentionDays: Int) = Unit
+            override fun stats(): LogStoreStats = LogStoreStats()
+            override fun clear() = Unit
+            override fun exportZip(maskMacAddresses: Boolean): File? = null
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 1_000L },
+            localLogStore = spyStore,
+        )
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.settings.debugLoggingEnabled)
+        viewModel.onAppBackgrounded()
+        viewModel.onAppForegrounded()
+        runCurrent()
+
+        assertTrue(written.any { (e, raw) -> !raw && e.direction == ObdLogEntry.Direction.INFO && e.payload.contains("App backgrounded | status=DISCONNECTED") })
+        assertTrue(written.any { (e, raw) -> !raw && e.direction == ObdLogEntry.Direction.INFO && e.payload.contains("App foregrounded | status=DISCONNECTED") })
+    }
+
+    @Test
+    fun `polling interval clamps legacy 1s and 2s up to 3s, allows 30s, and wakes active sleep immediately`() = runTest(testDispatcher) {
+        assertEquals(3_000L, TpmsSettings.clampPollingInterval(1_000L))
+        assertEquals(3_000L, TpmsSettings.clampPollingInterval(2_000L))
+        assertEquals(30_000L, TpmsSettings.clampPollingInterval(30_000L))
+        assertEquals(30_000L, TpmsSettings.clampPollingInterval(60_000L))
+
+        val repository = InMemorySettingsRepository(
+            TpmsSettings(pollingIntervalMillis = 30_000L),
+        )
+        var pollCount = 0
+        val transport = object : ObdTransport {
+            override val name: String = "Polling Spy"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String {
+                if (command == "ATZ") return "ELM327 v1.5"
+                if (command.startsWith("AT")) return "OK"
+                if (command == "222813") pollCount++
+                return when (command) {
+                    "222813" -> "6228130278"
+                    "222814" -> "6228140273"
+                    "222815" -> "62281502A0"
+                    "222816" -> "6228160282"
+                    else -> "OK"
+                }
+            }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+            settingsRepository = repository,
+        )
+
+        viewModel.setPollingInterval(1_000L)
+        assertEquals(3_000L, viewModel.uiState.value.settings.pollingIntervalMillis)
+        assertEquals(3_000L, repository.load().pollingIntervalMillis)
+
+        viewModel.setPollingInterval(30_000L)
+        assertEquals(30_000L, viewModel.uiState.value.settings.pollingIntervalMillis)
+
+        try {
+            viewModel.startSession(transport = transport, isMock = false)
+            advanceTimeBy(200L)
+            runCurrent()
+            assertEquals(1, pollCount)
+
+            // Advance 2s into the 30s sleep, then switch to 3s -> should wake immediately for poll 2
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(1, pollCount)
+
+            viewModel.setPollingInterval(3_000L)
+            advanceTimeBy(200L)
+            runCurrent()
+            assertEquals(2, pollCount)
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `navigateBackToDashboard returns true only when opened from navigation menu`() = runTest(testDispatcher) {
+        val viewModel = TpmsViewModel(ioDispatcher = testDispatcher)
+
+        viewModel.selectTab(AppTab.SETTINGS, fromMenu = true)
+        assertEquals(AppTab.SETTINGS, viewModel.uiState.value.activeTab)
+        assertTrue(viewModel.uiState.value.openedFromMenu)
+        assertTrue(viewModel.navigateBackToDashboard())
+        assertEquals(AppTab.DASHBOARD, viewModel.uiState.value.activeTab)
+        assertFalse(viewModel.uiState.value.openedFromMenu)
+
+        viewModel.selectTab(AppTab.ADAPTER, fromMenu = false)
+        assertEquals(AppTab.ADAPTER, viewModel.uiState.value.activeTab)
+        assertFalse(viewModel.uiState.value.openedFromMenu)
+        assertFalse(viewModel.navigateBackToDashboard())
+        assertEquals(AppTab.DASHBOARD, viewModel.uiState.value.activeTab)
+    }
+
+    @Test
+    fun `shutdownForExit disconnects transport flushes exit logs and emits no spurious ERROR`() = runTest(testDispatcher) {
+        val written = mutableListOf<ObdLogEntry>()
+        val spyStore = object : LocalLogStore {
+            override fun write(entry: ObdLogEntry, includeRawTraffic: Boolean) {
+                written += entry
+            }
+
+            override fun pruneExpired(retentionDays: Int) = Unit
+            override fun stats(): LogStoreStats = LogStoreStats(fileCount = 1, totalBytes = 64L)
+            override fun clear() = Unit
+            override fun exportZip(maskMacAddresses: Boolean): File? = null
+        }
+
+        val mockTransport = MockObdTransport(responseDelayMillis = 0L, enableDrift = false)
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+            localLogStore = spyStore,
+        )
+
+        viewModel.startSession(transport = mockTransport, isMock = true)
+        advanceTimeBy(200L)
+        runCurrent()
+        assertTrue(mockTransport.isConnected)
+
+        viewModel.shutdownForExit()
+
+        assertFalse(mockTransport.isConnected)
+        assertEquals(ConnectionStatus.DISCONNECTED, viewModel.uiState.value.connectionStatus)
+        assertNull(viewModel.uiState.value.activeAdapterName)
+        assertTrue(written.any { it.payload.contains("State: CONNECTED -> DISCONNECTED | reason=exit") })
+        assertTrue(written.any { it.payload == "App exiting" })
+        assertTrue(written.none { it.direction == ObdLogEntry.Direction.ERROR })
+    }
+
+    @Test
+    fun `onCleared disconnects active transport when destroyed without shutdownForExit`() = runTest(testDispatcher) {
+        val mockTransport = MockObdTransport(responseDelayMillis = 0L, enableDrift = false)
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+        )
+
+        viewModel.startSession(transport = mockTransport, isMock = true)
+        advanceTimeBy(200L)
+        runCurrent()
+        assertTrue(mockTransport.isConnected)
+
+        viewModel.onCleared()
+        advanceTimeBy(100L)
+        runCurrent()
+
+        assertFalse(mockTransport.isConnected)
     }
 }

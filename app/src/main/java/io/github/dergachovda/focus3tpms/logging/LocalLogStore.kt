@@ -1,5 +1,6 @@
 package io.github.dergachovda.focus3tpms.logging
 
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.ObdLogEntry
 import java.io.BufferedOutputStream
 import java.io.File
@@ -200,8 +201,8 @@ class RotatingFileLogStore(
     )
 
     companion object {
-        const val DEFAULT_MAX_FILE_BYTES: Long = 2L * 1024L * 1024L
-        const val DEFAULT_MAX_TOTAL_BYTES: Long = 10L * 1024L * 1024L
+        val DEFAULT_MAX_FILE_BYTES: Long get() = AppConfig.logging.maxFileBytes
+        val DEFAULT_MAX_TOTAL_BYTES: Long get() = AppConfig.logging.maxTotalBytes
 
         private val LOG_FILE_REGEX = Regex("""^obd-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.log$""")
         private val MAC_ADDRESS_REGEX = Regex("""([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}""")

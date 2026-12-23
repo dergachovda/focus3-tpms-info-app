@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.dergachovda.focus3tpms.config.AppConfig
 import io.github.dergachovda.focus3tpms.domain.PressureStatus
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.domain.WheelReading
@@ -123,7 +124,10 @@ fun CarTpmsDashboard(
     }
 
     val hasReadings = state.snapshot.updatedAtMillis > 0L
-    val staleAfterMillis = maxOf(15_000L, state.settings.pollingIntervalMillis * 3)
+    val staleAfterMillis = maxOf(
+        AppConfig.dashboard.minStaleAfterMillis,
+        state.settings.pollingIntervalMillis * AppConfig.dashboard.stalePollingMultiplier,
+    )
     val isStale = hasReadings && state.snapshot.isStale(nowMillis, staleAfterMillis)
     val ageSeconds = if (hasReadings) {
         ((nowMillis - state.snapshot.updatedAtMillis) / 1_000L).coerceAtLeast(0L)
