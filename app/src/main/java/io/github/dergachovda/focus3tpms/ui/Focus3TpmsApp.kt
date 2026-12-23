@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -86,6 +88,7 @@ fun Focus3TpmsApp(
     var isExiting by remember { mutableStateOf(false) }
     var lastOpenedMenuTab by remember { mutableStateOf<AppTab?>(null) }
     var restoredMenuTab by remember { mutableStateOf<AppTab?>(null) }
+    var settingsExitRequestCount by remember { mutableStateOf(0) }
     val drawerItemFocusRequesters = remember {
         AppTab.entries.associateWith { FocusRequester() }
     }
@@ -94,17 +97,26 @@ fun Focus3TpmsApp(
         tryAutoConnectOnLaunch(context, viewModel)
     }
 
-    LaunchedEffect(drawerState.currentValue, restoredMenuTab) {
-        when (drawerState.currentValue) {
-            DrawerValue.Open -> {
-                restoredMenuTab?.let { tab ->
-                    runCatching { drawerItemFocusRequesters.getValue(tab).requestFocus() }
+    LaunchedEffect(drawerState) {
+        var wasOpen = false
+        snapshotFlow { drawerState.currentValue }
+            .collect { value ->
+                when (value) {
+                    DrawerValue.Open -> {
+                        wasOpen = true
+                        restoredMenuTab?.let { tab ->
+                            withFrameNanos { }
+                            runCatching { drawerItemFocusRequesters.getValue(tab).requestFocus() }
+                        }
+                    }
+                    DrawerValue.Closed -> {
+                        if (wasOpen) {
+                            wasOpen = false
+                            restoredMenuTab = null
+                        }
+                    }
                 }
             }
-            DrawerValue.Closed -> {
-                restoredMenuTab = null
-            }
-        }
     }
 
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -135,6 +147,8 @@ fun Focus3TpmsApp(
     BackHandler(enabled = drawerState.isOpen || state.activeTab != AppTab.DASHBOARD) {
         if (drawerState.isOpen) {
             scope.launch { drawerState.close() }
+        } else if (state.activeTab == AppTab.SETTINGS) {
+            settingsExitRequestCount++
         } else {
             navigateBack()
         }
@@ -238,7 +252,15 @@ fun Focus3TpmsApp(
                     TopAppBar(
                         title = { Text(state.activeTab.label) },
                         navigationIcon = {
-                            IconButton(onClick = { navigateBack() }) {
+                            IconButton(
+                                onClick = {
+                                    if (state.activeTab == AppTab.SETTINGS) {
+                                        settingsExitRequestCount++
+                                    } else {
+                                        navigateBack()
+                                    }
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
@@ -267,22 +289,15 @@ fun Focus3TpmsApp(
                         settings = state.settings,
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         logStoreStats = state.logStoreStats,
-                        onUnitSelected = viewModel::setUnit,
-                        onPressureTextSizeSelected = viewModel::setPressureTextSize,
-                        onDashboardBackgroundSelected = viewModel::setDashboardBackground,
-                        onCarColorSelected = viewModel::setCarColor,
-                        onPollingIntervalSelected = viewModel::setPollingInterval,
-                        onKeepScreenOnChanged = viewModel::setKeepScreenOnWhenConnected,
-                        onAutoConnectLastAdapterChanged = viewModel::setAutoConnectLastAdapter,
-                        onThresholdsSaved = viewModel::updateThresholds,
-                        onObdConfigSaved = viewModel::updateObdConfig,
-                        onObdConfigSaveAndReconnect = viewModel::saveObdConfigAndReconnect,
-                        onDebugLoggingChanged = viewModel::setDebugLoggingEnabled,
-                        onLogRetentionDaysSelected = viewModel::setLogRetentionDays,
-                        onMaskMacOnExportChanged = viewModel::setMaskMacOnExport,
+                        exitRequestCount = settingsExitRequestCount,
+                        onApplySettings = viewModel::applySettings,
+                        onSaveAndExit = { updated ->
+                            viewModel.applySettings(updated)
+                            viewModel.exitSettingsToDashboard()
+                        },
+                        onCancelAndExit = { navigateBack() },
                         onClearStoredLogs = viewModel::clearStoredLogs,
                         onExportLogsZip = viewModel::exportLogsZip,
-                        onResetDefaults = viewModel::resetDefaults,
                         modifier = Modifier.padding(innerPadding),
                     )
                     AppTab.DASHBOARD -> Unit

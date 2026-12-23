@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -27,9 +28,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,43 +168,34 @@ fun SettingsScreen(
     settings: TpmsSettings,
     isConnected: Boolean = false,
     logStoreStats: LogStoreStats = LogStoreStats(),
-    onUnitSelected: (PressureUnit) -> Unit,
-    onPressureTextSizeSelected: (PressureTextSize) -> Unit = {},
-    onDashboardBackgroundSelected: (DashboardBackgroundStyle) -> Unit = {},
-    onCarColorSelected: (CarSilhouetteColor) -> Unit = {},
-    onPollingIntervalSelected: (Long) -> Unit,
-    onKeepScreenOnChanged: (Boolean) -> Unit = {},
-    onAutoConnectLastAdapterChanged: (Boolean) -> Unit = {},
-    onThresholdsSaved: (lowBar: Double, warningLowBar: Double, highBar: Double) -> Unit,
-    onObdConfigSaved: (header: String, protocol: String) -> Unit,
-    onObdConfigSaveAndReconnect: (header: String, protocol: String) -> Unit = { header, protocol ->
-        onObdConfigSaved(header, protocol)
-    },
-    onDebugLoggingChanged: (Boolean) -> Unit = {},
-    onLogRetentionDaysSelected: (Int) -> Unit = {},
-    onMaskMacOnExportChanged: (Boolean) -> Unit = {},
+    exitRequestCount: Int = 0,
+    onApplySettings: (TpmsSettings) -> Unit = {},
+    onSaveAndExit: (TpmsSettings) -> Unit = {},
+    onCancelAndExit: () -> Unit = {},
     onClearStoredLogs: () -> Unit = {},
     onExportLogsZip: suspend () -> File? = { null },
-    onResetDefaults: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var lowInput by remember(settings.unit, settings.thresholds.lowBar) {
+    var draftSettings by remember(settings) { mutableStateOf(settings) }
+
+    var lowInput by remember(settings) {
         mutableStateOf(formatThresholdForUnit(settings.thresholds.lowBar, settings.unit))
     }
-    var warnInput by remember(settings.unit, settings.thresholds.warningLowBar) {
+    var warnInput by remember(settings) {
         mutableStateOf(formatThresholdForUnit(settings.thresholds.warningLowBar, settings.unit))
     }
-    var highInput by remember(settings.unit, settings.thresholds.highBar) {
+    var highInput by remember(settings) {
         mutableStateOf(formatThresholdForUnit(settings.thresholds.highBar, settings.unit))
     }
-    var lowError by remember(settings.unit, settings.thresholds) { mutableStateOf<String?>(null) }
-    var warnError by remember(settings.unit, settings.thresholds) { mutableStateOf<String?>(null) }
-    var highError by remember(settings.unit, settings.thresholds) { mutableStateOf<String?>(null) }
+    var lowError by remember(settings) { mutableStateOf<String?>(null) }
+    var warnError by remember(settings) { mutableStateOf<String?>(null) }
+    var highError by remember(settings) { mutableStateOf<String?>(null) }
 
-    var headerInput by remember(settings.obdHeader) { mutableStateOf(settings.obdHeader) }
-    var protocolInput by remember(settings.protocolCommand) { mutableStateOf(settings.protocolCommand) }
-    var headerError by remember(settings.obdHeader) { mutableStateOf<String?>(null) }
-    var protocolError by remember(settings.protocolCommand) { mutableStateOf<String?>(null) }
+    var headerInput by remember(settings) { mutableStateOf(settings.obdHeader) }
+    var protocolInput by remember(settings) { mutableStateOf(settings.protocolCommand) }
+    var headerError by remember(settings) { mutableStateOf<String?>(null) }
+    var protocolError by remember(settings) { mutableStateOf<String?>(null) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -213,516 +208,627 @@ fun SettingsScreen(
         }
     }
 
-    val obdConfigChanged = headerInput.trim().uppercase() != settings.obdHeader ||
+    val thresholdsDirty = lowInput != formatThresholdForUnit(settings.thresholds.lowBar, settings.unit) ||
+        warnInput != formatThresholdForUnit(settings.thresholds.warningLowBar, settings.unit) ||
+        highInput != formatThresholdForUnit(settings.thresholds.highBar, settings.unit)
+    val obdDirty = headerInput.trim().uppercase() != settings.obdHeader ||
         protocolInput.trim().uppercase() != settings.protocolCommand
+    val hasUnsavedChanges = draftSettings != settings || thresholdsDirty || obdDirty
+
+    fun buildValidatedSettings(): TpmsSettings? {
+        val thresholdResult = validateThresholdsInput(
+            lowInput = lowInput,
+            warnInput = warnInput,
+            highInput = highInput,
+            unit = draftSettings.unit,
+        )
+        lowError = thresholdResult.lowError
+        warnError = thresholdResult.warnError
+        highError = thresholdResult.highError
+
+        val obdResult = validateObdConfigInput(headerInput, protocolInput)
+        headerError = obdResult.headerError
+        protocolError = obdResult.protocolError
+
+        val validThresholds = thresholdResult.thresholdsBar
+        val validHeader = obdResult.header
+        val validProtocol = obdResult.protocol
+        if (validThresholds == null || validHeader == null || validProtocol == null) {
+            showMessage("Fix highlighted settings errors")
+            return null
+        }
+
+        return draftSettings.copy(
+            thresholds = validThresholds,
+            obdHeader = validHeader,
+            protocolCommand = validProtocol,
+        )
+    }
+
+    fun requestCancel() {
+        if (hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            onCancelAndExit()
+        }
+    }
+
+    LaunchedEffect(exitRequestCount) {
+        if (exitRequestCount > 0) {
+            requestCancel()
+        }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Unsaved Changes") },
+            text = { Text("You have unsaved settings changes. Save before leaving?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardDialog = false
+                        buildValidatedSettings()?.let(onSaveAndExit)
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            showDiscardDialog = false
+                            onCancelAndExit()
+                        },
+                    ) {
+                        Text("Discard")
+                    }
+                    TextButton(onClick = { showDiscardDialog = false }) {
+                        Text("Keep Editing")
+                    }
+                }
+            },
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Display Units",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PressureUnit.entries.forEach { unit ->
-                            FilterChip(
-                                selected = settings.unit == unit,
-                                onClick = { onUnitSelected(unit) },
-                                label = { Text(unit.label) },
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Display Units",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PressureUnit.entries.forEach { unit ->
+                                FilterChip(
+                                    selected = draftSettings.unit == unit,
+                                    onClick = {
+                                        if (draftSettings.unit != unit) {
+                                            val currentThresholds = validateThresholdsInput(
+                                                lowInput = lowInput,
+                                                warnInput = warnInput,
+                                                highInput = highInput,
+                                                unit = draftSettings.unit,
+                                            ).thresholdsBar ?: draftSettings.thresholds
+                                            draftSettings = draftSettings.copy(
+                                                unit = unit,
+                                                thresholds = currentThresholds,
+                                            )
+                                            lowInput = formatThresholdForUnit(currentThresholds.lowBar, unit)
+                                            warnInput = formatThresholdForUnit(currentThresholds.warningLowBar, unit)
+                                            highInput = formatThresholdForUnit(currentThresholds.highBar, unit)
+                                            lowError = null
+                                            warnError = null
+                                            highError = null
+                                        }
+                                    },
+                                    label = { Text(unit.label) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "Dashboard Appearance",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+
+                        DashboardAppearancePreview(
+                            backgroundStyle = draftSettings.dashboardBackground,
+                            carColor = draftSettings.carColor,
+                            pressureTextSize = draftSettings.pressureTextSize,
+                            unit = draftSettings.unit,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Pressure Text Size",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PressureTextSize.entries.forEach { size ->
+                                    FilterChip(
+                                        selected = draftSettings.pressureTextSize == size,
+                                        onClick = { draftSettings = draftSettings.copy(pressureTextSize = size) },
+                                        label = { Text(size.label) },
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Dashboard Background",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DashboardBackgroundStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = draftSettings.dashboardBackground == style,
+                                        onClick = { draftSettings = draftSettings.copy(dashboardBackground = style) },
+                                        leadingIcon = {
+                                            ColorSwatchDot(Color(style.swatchHex))
+                                        },
+                                        label = { Text(style.label) },
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Car Silhouette Color",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CarSilhouetteColor.entries.forEach { colorOption ->
+                                    FilterChip(
+                                        selected = draftSettings.carColor == colorOption,
+                                        onClick = { draftSettings = draftSettings.copy(carColor = colorOption) },
+                                        leadingIcon = {
+                                            ColorSwatchDot(Color(colorOption.swatchHex))
+                                        },
+                                        label = { Text(colorOption.label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Polling Interval",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TpmsSettings.POLLING_INTERVAL_PRESETS_MS.forEach { ms ->
+                                FilterChip(
+                                    selected = draftSettings.pollingIntervalMillis == ms,
+                                    onClick = { draftSettings = draftSettings.copy(pollingIntervalMillis = ms) },
+                                    label = { Text("${ms / 1_000L}s") },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Keep Screen On",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Prevent screen sleep while connected to OBD-II",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = draftSettings.keepScreenOnWhenConnected,
+                            onCheckedChange = {
+                                draftSettings = draftSettings.copy(keepScreenOnWhenConnected = it)
+                            },
+                        )
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Auto-connect to last adapter on launch",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = draftSettings.lastAdapterName?.let {
+                                    "Automatically connect to $it when the app opens"
+                                } ?: "Automatically connect to the last used OBD-II adapter when the app opens",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = draftSettings.autoConnectLastAdapter,
+                            onCheckedChange = {
+                                draftSettings = draftSettings.copy(autoConnectLastAdapter = it)
+                            },
+                        )
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Pressure Thresholds (${draftSettings.unit.label})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = lowInput,
+                                onValueChange = {
+                                    lowInput = it
+                                    lowError = null
+                                    warnError = null
+                                },
+                                label = { Text("Low") },
+                                isError = lowError != null,
+                                supportingText = lowError?.let { msg -> { Text(msg) } },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = warnInput,
+                                onValueChange = {
+                                    warnInput = it
+                                    warnError = null
+                                    highError = null
+                                },
+                                label = { Text("Warn") },
+                                isError = warnError != null,
+                                supportingText = warnError?.let { msg -> { Text(msg) } },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = highInput,
+                                onValueChange = {
+                                    highInput = it
+                                    highError = null
+                                },
+                                label = { Text("High") },
+                                isError = highError != null,
+                                supportingText = highError?.let { msg -> { Text(msg) } },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
-            }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Dashboard Appearance",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-
-                    DashboardAppearancePreview(
-                        backgroundStyle = settings.dashboardBackground,
-                        carColor = settings.carColor,
-                        pressureTextSize = settings.pressureTextSize,
-                        unit = settings.unit,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Text(
-                            text = "Pressure Text Size",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
+                            text = "OBD-II / BCM Override",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PressureTextSize.entries.forEach { size ->
-                                FilterChip(
-                                    selected = settings.pressureTextSize == size,
-                                    onClick = { onPressureTextSizeSelected(size) },
-                                    label = { Text(size.label) },
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Dashboard Background",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
+                            text = "Ford Focus 3 defaults: Header ${AppConfig.obd.header}, Protocol ${AppConfig.obd.protocolCommand} (or ATSP6 for 11-bit 500 kbps CAN).${if (isConnected) " Applying or saving changes will reconnect the active session." else ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DashboardBackgroundStyle.entries.forEach { style ->
-                                FilterChip(
-                                    selected = settings.dashboardBackground == style,
-                                    onClick = { onDashboardBackgroundSelected(style) },
-                                    leadingIcon = {
-                                        ColorSwatchDot(Color(style.swatchHex))
-                                    },
-                                    label = { Text(style.label) },
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Car Silhouette Color",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CarSilhouetteColor.entries.forEach { colorOption ->
-                                FilterChip(
-                                    selected = settings.carColor == colorOption,
-                                    onClick = { onCarColorSelected(colorOption) },
-                                    leadingIcon = {
-                                        ColorSwatchDot(Color(colorOption.swatchHex))
-                                    },
-                                    label = { Text(colorOption.label) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Polling Interval",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TpmsSettings.POLLING_INTERVAL_PRESETS_MS.forEach { ms ->
-                            FilterChip(
-                                selected = settings.pollingIntervalMillis == ms,
-                                onClick = { onPollingIntervalSelected(ms) },
-                                label = { Text("${ms / 1_000L}s") },
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = headerInput,
+                                onValueChange = {
+                                    headerInput = it
+                                    headerError = null
+                                },
+                                label = { Text("OBD Header") },
+                                isError = headerError != null,
+                                supportingText = headerError?.let { msg -> { Text(msg) } },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = protocolInput,
+                                onValueChange = {
+                                    protocolInput = it
+                                    protocolError = null
+                                },
+                                label = { Text("Protocol Cmd") },
+                                isError = protocolError != null,
+                                supportingText = protocolError?.let { msg -> { Text(msg) } },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
-            }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                OutlinedButton(
+                    onClick = {
+                        val defaults = TpmsSettings()
+                        draftSettings = defaults
+                        lowInput = formatThresholdForUnit(defaults.thresholds.lowBar, defaults.unit)
+                        warnInput = formatThresholdForUnit(defaults.thresholds.warningLowBar, defaults.unit)
+                        highInput = formatThresholdForUnit(defaults.thresholds.highBar, defaults.unit)
+                        headerInput = defaults.obdHeader
+                        protocolInput = defaults.protocolCommand
+                        lowError = null
+                        warnError = null
+                        highError = null
+                        headerError = null
+                        protocolError = null
+                        showMessage("Defaults staged — tap Apply or Save")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
+                    Text("Reset to Defaults")
+                }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "Keep Screen On",
+                            text = "Developer & Diagnostics",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Debug Mode",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "Record raw TX/RX OBD frames in addition to INFO and ERROR events",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = draftSettings.debugLoggingEnabled,
+                                onCheckedChange = {
+                                    draftSettings = draftSettings.copy(debugLoggingEnabled = it)
+                                },
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Log Retention",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppConfig.logging.retentionPresetsDays.forEach { days ->
+                                    FilterChip(
+                                        selected = draftSettings.logRetentionDays == days,
+                                        onClick = {
+                                            draftSettings = draftSettings.copy(logRetentionDays = days)
+                                        },
+                                        label = { Text("${days}d") },
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Mask MAC Addresses on Export",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "Redact Bluetooth MAC addresses before sharing log archives",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = draftSettings.maskMacOnExport,
+                                onCheckedChange = {
+                                    draftSettings = draftSettings.copy(maskMacOnExport = it)
+                                },
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        val fileWord = if (logStoreStats.fileCount == 1) "file" else "files"
+                        val sizeKb = String.format(Locale.US, "%.1f", logStoreStats.totalBytes / 1024.0)
                         Text(
-                            text = "Prevent screen sleep while connected to OBD-II",
+                            text = "Stored logs: ${logStoreStats.fileCount} $fileWord, $sizeKb KB",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onClearStoredLogs()
+                                    showMessage("Stored logs cleared")
+                                },
+                                enabled = logStoreStats.fileCount > 0,
+                            ) {
+                                Text("Clear Stored Logs")
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val zipFile = onExportLogsZip()
+                                        if (zipFile == null) {
+                                            showMessage("No stored logs to export")
+                                            return@launch
+                                        }
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            zipFile,
+                                        )
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/zip"
+                                            putExtra(Intent.EXTRA_EMAIL, arrayOf("dergachovda@gmail.com"))
+                                            putExtra(Intent.EXTRA_SUBJECT, "Focus 3 TPMS Diagnostic Logs")
+                                            putExtra(
+                                                Intent.EXTRA_TEXT,
+                                                "Attached are local Focus 3 TPMS diagnostic logs.",
+                                            )
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(intent, "Send Logs to Dev Team"),
+                                            )
+                                        }.onFailure {
+                                            showMessage("No email or share app available")
+                                        }
+                                    }
+                                },
+                                enabled = logStoreStats.fileCount > 0,
+                            ) {
+                                Text("Send Logs to Dev Team")
+                            }
+                        }
                     }
-                    Switch(
-                        checked = settings.keepScreenOnWhenConnected,
-                        onCheckedChange = onKeepScreenOnChanged,
-                    )
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding(),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    OutlinedButton(
+                        onClick = { requestCancel() },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text(
-                            text = "Auto-connect to last adapter on launch",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = settings.lastAdapterName?.let {
-                                "Automatically connect to $it when the app opens"
-                            } ?: "Automatically connect to the last used OBD-II adapter when the app opens",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Text("Cancel")
                     }
-                    Switch(
-                        checked = settings.autoConnectLastAdapter,
-                        onCheckedChange = onAutoConnectLastAdapterChanged,
-                    )
-                }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Pressure Thresholds (${settings.unit.label})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = lowInput,
-                            onValueChange = {
-                                lowInput = it
-                                lowError = null
-                                warnError = null
-                            },
-                            label = { Text("Low") },
-                            isError = lowError != null,
-                            supportingText = lowError?.let { msg -> { Text(msg) } },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = warnInput,
-                            onValueChange = {
-                                warnInput = it
-                                warnError = null
-                                highError = null
-                            },
-                            label = { Text("Warn") },
-                            isError = warnError != null,
-                            supportingText = warnError?.let { msg -> { Text(msg) } },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = highInput,
-                            onValueChange = {
-                                highInput = it
-                                highError = null
-                            },
-                            label = { Text("High") },
-                            isError = highError != null,
-                            supportingText = highError?.let { msg -> { Text(msg) } },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                        )
+                    OutlinedButton(
+                        onClick = {
+                            buildValidatedSettings()?.let { valid ->
+                                onApplySettings(valid)
+                                showMessage("Settings applied")
+                            }
+                        },
+                        enabled = hasUnsavedChanges,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Apply")
                     }
                     Button(
                         onClick = {
-                            val result = validateThresholdsInput(
-                                lowInput = lowInput,
-                                warnInput = warnInput,
-                                highInput = highInput,
-                                unit = settings.unit,
-                            )
-                            lowError = result.lowError
-                            warnError = result.warnError
-                            highError = result.highError
-                            val valid = result.thresholdsBar ?: return@Button
-                            onThresholdsSaved(valid.lowBar, valid.warningLowBar, valid.highBar)
-                            showMessage("Thresholds saved")
+                            buildValidatedSettings()?.let(onSaveAndExit)
                         },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text("Save Thresholds")
-                    }
-                }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "OBD-II / BCM Override",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Ford Focus 3 defaults: Header ${AppConfig.obd.header}, Protocol ${AppConfig.obd.protocolCommand} (or ATSP6 for 11-bit 500 kbps CAN). Reconnect after changing.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = headerInput,
-                            onValueChange = {
-                                headerInput = it
-                                headerError = null
-                            },
-                            label = { Text("OBD Header") },
-                            isError = headerError != null,
-                            supportingText = headerError?.let { msg -> { Text(msg) } },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = protocolInput,
-                            onValueChange = {
-                                protocolInput = it
-                                protocolError = null
-                            },
-                            label = { Text("Protocol Cmd") },
-                            isError = protocolError != null,
-                            supportingText = protocolError?.let { msg -> { Text(msg) } },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val result = validateObdConfigInput(headerInput, protocolInput)
-                                headerError = result.headerError
-                                protocolError = result.protocolError
-                                val header = result.header ?: return@Button
-                                val protocol = result.protocol ?: return@Button
-                                onObdConfigSaved(header, protocol)
-                                showMessage("OBD settings saved")
-                            },
-                        ) {
-                            Text("Save OBD Settings")
-                        }
-                        if (isConnected && obdConfigChanged) {
-                            OutlinedButton(
-                                onClick = {
-                                    val result = validateObdConfigInput(headerInput, protocolInput)
-                                    headerError = result.headerError
-                                    protocolError = result.protocolError
-                                    val header = result.header ?: return@OutlinedButton
-                                    val protocol = result.protocol ?: return@OutlinedButton
-                                    onObdConfigSaveAndReconnect(header, protocol)
-                                    showMessage("OBD settings saved & reconnecting")
-                                },
-                            ) {
-                                Text("Save & Reconnect")
-                            }
-                        }
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    lowError = null
-                    warnError = null
-                    highError = null
-                    headerError = null
-                    protocolError = null
-                    onResetDefaults()
-                    showMessage("Settings reset to defaults")
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Reset to Defaults")
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Developer & Diagnostics",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "Debug Mode",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = "Record raw TX/RX OBD frames in addition to INFO and ERROR events",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = settings.debugLoggingEnabled,
-                            onCheckedChange = onDebugLoggingChanged,
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Log Retention",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AppConfig.logging.retentionPresetsDays.forEach { days ->
-                                FilterChip(
-                                    selected = settings.logRetentionDays == days,
-                                    onClick = { onLogRetentionDaysSelected(days) },
-                                    label = { Text("${days}d") },
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "Mask MAC Addresses on Export",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = "Redact Bluetooth MAC addresses before sharing log archives",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = settings.maskMacOnExport,
-                            onCheckedChange = onMaskMacOnExportChanged,
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    val fileWord = if (logStoreStats.fileCount == 1) "file" else "files"
-                    val sizeKb = String.format(Locale.US, "%.1f", logStoreStats.totalBytes / 1024.0)
-                    Text(
-                        text = "Stored logs: ${logStoreStats.fileCount} $fileWord, $sizeKb KB",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                onClearStoredLogs()
-                                showMessage("Stored logs cleared")
-                            },
-                            enabled = logStoreStats.fileCount > 0,
-                        ) {
-                            Text("Clear Stored Logs")
-                        }
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val zipFile = onExportLogsZip()
-                                    if (zipFile == null) {
-                                        showMessage("No stored logs to export")
-                                        return@launch
-                                    }
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        zipFile,
-                                    )
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/zip"
-                                        putExtra(Intent.EXTRA_EMAIL, arrayOf("dergachovda@gmail.com"))
-                                        putExtra(Intent.EXTRA_SUBJECT, "Focus 3 TPMS Diagnostic Logs")
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "Attached are local Focus 3 TPMS diagnostic logs.",
-                                        )
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(intent, "Send Logs to Dev Team"),
-                                        )
-                                    }.onFailure {
-                                        showMessage("No email or share app available")
-                                    }
-                                }
-                            },
-                            enabled = logStoreStats.fileCount > 0,
-                        ) {
-                            Text("Send Logs to Dev Team")
-                        }
+                        Text("Save")
                     }
                 }
             }
@@ -730,7 +836,9 @@ fun SettingsScreen(
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 72.dp),
         )
     }
 }

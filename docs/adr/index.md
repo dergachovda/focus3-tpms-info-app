@@ -29,3 +29,4 @@ Index of architectural decisions recorded for this project.
 | 0025 | accepted | Deduplicate Disconnect Errors, Normalize Device Model Telemetry, and Log App Lifecycle | none | [0025-diagnostic-log-dedup-device-and-lifecycle.md](0025-diagnostic-log-dedup-device-and-lifecycle.md) |
 | 0026 | accepted | Bilingual Community Post, Issue Templates, and Log Export Manuals | none | [0026-telegram-community-post-and-issue-reporting-guide.md](0026-telegram-community-post-and-issue-reporting-guide.md) |
 | 0029 | accepted | Right-aligned drawer and back-navigation focus restoration | none | [0029-fix-menu-drawer-side-and-focus-restoration.md](0029-fix-menu-drawer-side-and-focus-restoration.md) |
+| 0030 | accepted | Settings Save, Apply, Cancel actions and unsaved changes confirmation | none | [0030-settings-save-apply-cancel.md](0030-settings-save-apply-cancel.md) |
