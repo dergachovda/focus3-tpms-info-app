@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Reporting & Log Export Guide (English)"
+    url: "https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES.md"
+    about: "Step-by-step instructions on how to report bugs and export diagnostic logs."
+  - name: "Інструкція: репорти та експорт логів (Українською)"
+    url: "https://github.com/dergachovda/focus3-tpms-info-app/blob/main/docs/REPORTING_ISSUES_UK.md"
+    about: "Покрокова інструкція, як повідомити про помилку та прикріпити логи застосунку."

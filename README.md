@@ -44,6 +44,14 @@ Verified against Torque Pro configuration in [`docs/torque-pro-focus3-tpms.csv`]
 ./gradlew assembleDebug
 ```
 
+## Reporting Bugs & Feature Requests
+
+Found a bug, adapter issue, or have a feature idea? Open a report on [GitHub Issues](https://github.com/dergachovda/focus3-tpms-info-app/issues/new/choose).
+
+For step-by-step instructions on submitting issues and exporting diagnostic logs (`Settings -> Developer & Diagnostics -> Send Logs to Dev Team`):
+- English: [Reporting Bugs, Feature Requests & Log Export Guide](docs/REPORTING_ISSUES.md)
+- Українською: [Як повідомити про помилку, запропонувати ідею та додати логи](docs/REPORTING_ISSUES_UK.md)
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for details.
