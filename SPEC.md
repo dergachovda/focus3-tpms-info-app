@@ -2,7 +2,7 @@
 
 **Repository:** `focus3-tpms-info-app`
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v1.0.0rc1` release candidate prepared on `develop` — in-car validation fixes (ADRs 0011–0014) & CI release signing configured
+**Status:** `v1.0.0rc2` release candidate prepared on `develop` — in-car polish & UX fixes (ADRs 0015, 0017, 0018, 0023–0025), centralized `application.properties` config & CI release signing configured
 **Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---

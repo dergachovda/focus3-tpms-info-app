@@ -1,0 +1,5 @@
+* Clean echoed ATZ adapter banner and tune transient CAN retry backoff to 150ms.
+* Update polling presets to 3s-30s (default 3s) with instant interval switching.
+* Disable edge-swipe menu open, return to menu on back, and add Exit with clean disconnect.
+* Deduplicate disconnect ERROR logs, clean device telemetry, and log foreground/background state.
+* Centralize app defaults in application.properties.
