@@ -106,12 +106,18 @@ class TpmsViewModelTest {
         assertEquals(initial, viewModel.uiState.value.settings)
 
         viewModel.setUnit(PressureUnit.KPA)
+        viewModel.setPressureTextSize(PressureTextSize.EXTRA_LARGE)
+        viewModel.setDashboardBackground(DashboardBackgroundStyle.PURE_BLACK)
+        viewModel.setCarColor(CarSilhouetteColor.RACE_RED)
         viewModel.setPollingInterval(5_000L)
         viewModel.updateThresholds(lowBar = 1.7, warningLowBar = 2.05, highBar = 3.0)
         viewModel.updateObdConfig(" 726 ", " atsp0 ")
 
         val saved = repository.load()
         assertEquals(PressureUnit.KPA, saved.unit)
+        assertEquals(PressureTextSize.EXTRA_LARGE, saved.pressureTextSize)
+        assertEquals(DashboardBackgroundStyle.PURE_BLACK, saved.dashboardBackground)
+        assertEquals(CarSilhouetteColor.RACE_RED, saved.carColor)
         assertEquals(5_000L, saved.pollingIntervalMillis)
         assertEquals(1.7, saved.thresholds.lowBar, 0.0001)
         assertEquals(2.05, saved.thresholds.warningLowBar, 0.0001)
@@ -133,6 +139,45 @@ class TpmsViewModelTest {
         )
         assertEquals(defaults, viewModel.uiState.value.settings)
         assertEquals(defaults, repository.load())
+    }
+
+    @Test
+    fun `applySettings persists batch edits and exitSettingsToDashboard returns to dashboard`() = runTest(testDispatcher) {
+        val repository = InMemorySettingsRepository()
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            settingsRepository = repository,
+        )
+
+        viewModel.selectTab(AppTab.SETTINGS, fromMenu = true)
+        assertEquals(AppTab.SETTINGS, viewModel.uiState.value.activeTab)
+
+        val updated = TpmsSettings(
+            unit = PressureUnit.PSI,
+            pressureTextSize = PressureTextSize.LARGE,
+            dashboardBackground = DashboardBackgroundStyle.RED_GLOW,
+            carColor = CarSilhouetteColor.DEEP_IMPACT_BLUE,
+            pollingIntervalMillis = 10_000L,
+            obdHeader = " 726 ",
+            protocolCommand = " atsp6 ",
+        )
+        viewModel.applySettings(updated, reconnectIfObdChanged = false)
+
+        val saved = repository.load()
+        assertEquals(PressureUnit.PSI, saved.unit)
+        assertEquals(PressureTextSize.LARGE, saved.pressureTextSize)
+        assertEquals(DashboardBackgroundStyle.RED_GLOW, saved.dashboardBackground)
+        assertEquals(CarSilhouetteColor.DEEP_IMPACT_BLUE, saved.carColor)
+        assertEquals(10_000L, saved.pollingIntervalMillis)
+        assertEquals("726", saved.obdHeader)
+        assertEquals("ATSP6", saved.protocolCommand)
+        // Apply keeps user in Settings
+        assertEquals(AppTab.SETTINGS, viewModel.uiState.value.activeTab)
+
+        // Save-and-exit returns to main dashboard without reopening menu
+        viewModel.exitSettingsToDashboard()
+        assertEquals(AppTab.DASHBOARD, viewModel.uiState.value.activeTab)
+        assertFalse(viewModel.uiState.value.openedFromMenu)
     }
 
     @Test

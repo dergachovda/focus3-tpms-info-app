@@ -1,0 +1,4 @@
+- Rebase opt-in GitHub Releases self-updater onto latest UI polish changes
+- Integrate App Updates settings with draftSettings Apply/Save/Cancel bar
+- Preserve right-aligned drawer focus restoration alongside update settings
+- Test pre-release update from v1.1.1dev1 to v1.1.1dev2

@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -67,7 +69,10 @@ import io.github.dergachovda.focus3tpms.domain.PressureStatus
 import io.github.dergachovda.focus3tpms.domain.PressureUnit
 import io.github.dergachovda.focus3tpms.domain.WheelReading
 import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
+import io.github.dergachovda.focus3tpms.ui.CarSilhouetteColor
 import io.github.dergachovda.focus3tpms.ui.ConnectionStatus
+import io.github.dergachovda.focus3tpms.ui.DashboardBackgroundStyle
+import io.github.dergachovda.focus3tpms.ui.PressureTextSize
 import io.github.dergachovda.focus3tpms.ui.TpmsUiState
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -136,14 +141,7 @@ fun CarTpmsDashboard(
     }
     val isDimmed = hasReadings && (isStale || state.connectionStatus != ConnectionStatus.CONNECTED)
 
-    val backgroundBrush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to IpcBlack,
-            0.42f to IpcBlack,
-            0.78f to IpcDeepBlue,
-            1.00f to IpcGlowBlue.copy(alpha = 0.78f),
-        ),
-    )
+    val backgroundBrush = state.settings.dashboardBackground.backgroundBrush()
 
     Column(
         modifier = modifier
@@ -181,15 +179,18 @@ fun CarTpmsDashboard(
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val textScale = state.settings.pressureTextSize.scale
             val horizontalGap = 8.dp
-            val minSideColumnWidth = 104.dp
-            val maxCarWidthForWidth = (maxWidth - horizontalGap * 2 - minSideColumnWidth * 2).coerceAtLeast(72.dp)
+            val minSideColumnWidth = (104f * textScale.coerceAtLeast(1f)).dp
+            val maxCarWidthForWidth = (maxWidth - horizontalGap * 2 - minSideColumnWidth * 2).coerceAtLeast(64.dp)
             val carHeight = minOf(maxHeight, maxCarWidthForWidth / 0.46f).coerceAtLeast(120.dp)
             val carWidth = carHeight * 0.46f
-            val rowMaxWidth = (carWidth + horizontalGap * 2 + 280.dp).coerceAtMost(maxWidth)
+            val rowMaxWidth = (carWidth + horizontalGap * 2 + (280f * textScale.coerceAtLeast(1f)).dp)
+                .coerceAtMost(maxWidth)
 
             val heightFraction = ((carHeight.value - 220f) / (380f - 220f)).coerceIn(0f, 1f)
-            val pressureFontSize = (28f + heightFraction * (42f - 28f)).sp
+            val basePressureSp = 28f + heightFraction * (42f - 28f)
+            val pressureFontSize = (basePressureSp * textScale).coerceIn(22f, 58f).sp
 
             Row(
                 modifier = Modifier
@@ -208,6 +209,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = true,
                             pressureFontSize = pressureFontSize,
+                            textScale = textScale,
                             isDimmed = isDimmed,
                         )
                     },
@@ -218,6 +220,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = true,
                             pressureFontSize = pressureFontSize,
+                            textScale = textScale,
                             isDimmed = isDimmed,
                         )
                     },
@@ -228,7 +231,7 @@ fun CarTpmsDashboard(
 
                 Spacer(modifier = Modifier.width(horizontalGap))
 
-                // Iconic top-down white Focus 3 silhouette with headlight beams & red taillights
+                // Iconic top-down Focus 3 silhouette with headlight beams & red taillights
                 Focus3IpcCarGraphic(
                     state = state,
                     modifier = Modifier
@@ -248,6 +251,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = false,
                             pressureFontSize = pressureFontSize,
+                            textScale = textScale,
                             isDimmed = isDimmed,
                         )
                     },
@@ -258,6 +262,7 @@ fun CarTpmsDashboard(
                             state = state,
                             alignEnd = false,
                             pressureFontSize = pressureFontSize,
+                            textScale = textScale,
                             isDimmed = isDimmed,
                         )
                     },
@@ -522,8 +527,12 @@ private fun CompactWheelValue(
     state: TpmsUiState,
     alignEnd: Boolean,
     pressureFontSize: TextUnit,
+    textScale: Float = 1f,
     isDimmed: Boolean = false,
 ) {
+    val labelScale = (0.9f + 0.1f * textScale).coerceIn(0.9f, 1.15f)
+    val labelFontSize = (11f * labelScale).sp
+    val iconSize = (14f * labelScale).dp
     val status = reading?.status(state.settings.thresholds) ?: PressureStatus.NO_DATA
     val valueColor = status.displayColor()
     val unit = state.settings.unit
@@ -559,12 +568,12 @@ private fun CompactWheelValue(
                     imageVector = statusIcon.first,
                     contentDescription = statusIcon.second,
                     tint = valueColor,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(iconSize),
                 )
             }
             Text(
                 text = wheelLabel,
-                fontSize = 11.sp,
+                fontSize = labelFontSize,
                 fontWeight = FontWeight.Medium,
                 color = StatusNoDataColor,
             )
@@ -573,7 +582,7 @@ private fun CompactWheelValue(
                     imageVector = statusIcon.first,
                     contentDescription = statusIcon.second,
                     tint = valueColor,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(iconSize),
                 )
             }
         }
@@ -590,10 +599,69 @@ private fun CompactWheelValue(
         )
         Text(
             text = subLabel,
-            fontSize = 11.sp,
+            fontSize = labelFontSize,
             color = subLabelColor,
             textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
         )
+    }
+}
+
+@Composable
+internal fun DashboardAppearancePreview(
+    backgroundStyle: DashboardBackgroundStyle,
+    carColor: CarSilhouetteColor,
+    pressureTextSize: PressureTextSize,
+    unit: PressureUnit,
+    modifier: Modifier = Modifier,
+) {
+    val sampleBar = 2.25
+    val sampleText = formatPressure(unit.fromBar(sampleBar), unit)
+    val previewPressureSize = (24f * pressureTextSize.scale).coerceIn(18f, 36f).sp
+
+    Box(
+        modifier = modifier
+            .background(backgroundStyle.backgroundBrush(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Focus3IpcCarCanvas(
+                lfStatus = PressureStatus.NORMAL,
+                rfStatus = PressureStatus.NORMAL,
+                lrStatus = PressureStatus.NORMAL,
+                rrStatus = PressureStatus.NORMAL,
+                auraColor = backgroundStyle.auraColor(),
+                carColor = carColor,
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(96.dp),
+            )
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = "LF",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = StatusNoDataColor,
+                )
+                Text(
+                    text = sampleText,
+                    fontSize = previewPressureSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StatusNormalColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+                Text(
+                    text = unit.label.lowercase(Locale.US),
+                    fontSize = 11.sp,
+                    color = StatusNoDataColor,
+                )
+            }
+        }
     }
 }
 
@@ -607,6 +675,29 @@ private fun Focus3IpcCarGraphic(
     val lrStatus = state.snapshot[Wheel.REAR_LEFT]?.status(state.settings.thresholds) ?: PressureStatus.NO_DATA
     val rrStatus = state.snapshot[Wheel.REAR_RIGHT]?.status(state.settings.thresholds) ?: PressureStatus.NO_DATA
 
+    Focus3IpcCarCanvas(
+        lfStatus = lfStatus,
+        rfStatus = rfStatus,
+        lrStatus = lrStatus,
+        rrStatus = rrStatus,
+        auraColor = state.settings.dashboardBackground.auraColor(),
+        carColor = state.settings.carColor,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun Focus3IpcCarCanvas(
+    lfStatus: PressureStatus,
+    rfStatus: PressureStatus,
+    lrStatus: PressureStatus,
+    rrStatus: PressureStatus,
+    auraColor: Color?,
+    carColor: CarSilhouetteColor,
+    modifier: Modifier = Modifier,
+) {
+    val bodyPalette = remember(carColor) { carColor.bodyPalette() }
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -618,19 +709,21 @@ private fun Focus3IpcCarGraphic(
         val bodyBottom = h * 0.90f
         val bodyHeight = bodyBottom - bodyTop
 
-        // Subtle blue IPC aura behind car
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    IpcBrightCyan.copy(alpha = 0.22f),
-                    Color.Transparent,
+        // Subtle IPC aura behind car (disabled in Pure Black mode)
+        if (auraColor != null) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        auraColor,
+                        Color.Transparent,
+                    ),
+                    center = Offset(w * 0.5f, h * 0.55f),
+                    radius = w * 0.85f,
                 ),
-                center = Offset(w * 0.5f, h * 0.55f),
-                radius = w * 0.85f,
-            ),
-            topLeft = Offset(-w * 0.2f, h * 0.12f),
-            size = Size(w * 1.4f, h * 0.86f),
-        )
+                topLeft = Offset(-w * 0.2f, h * 0.12f),
+                size = Size(w * 1.4f, h * 0.86f),
+            )
+        }
 
         // Headlight beams (top-left & top-right)
         drawHeadlightBeam(
@@ -679,26 +772,26 @@ private fun Focus3IpcCarGraphic(
         // Side mirrors
         val mirrorY = bodyTop + bodyHeight * 0.30f
         drawRoundRect(
-            color = Color(0xFFE2E8F0),
+            color = bodyPalette.mirrorColor,
             topLeft = Offset(bodyLeft - w * 0.08f, mirrorY),
             size = Size(w * 0.10f, bodyHeight * 0.055f),
             cornerRadius = CornerRadius(6f, 6f),
         )
         drawRoundRect(
-            color = Color(0xFFE2E8F0),
+            color = bodyPalette.mirrorColor,
             topLeft = Offset(bodyRight - w * 0.02f, mirrorY),
             size = Size(w * 0.10f, bodyHeight * 0.055f),
             cornerRadius = CornerRadius(6f, 6f),
         )
 
-        // Main white Focus 3 body silhouette
+        // Main Focus 3 body silhouette
         val bodyBrush = Brush.horizontalGradient(
             colorStops = arrayOf(
-                0.0f to Color(0xFFCBD5E1),
-                0.22f to Color(0xFFFFFFFF),
-                0.50f to Color(0xFFF8FAFC),
-                0.78f to Color(0xFFFFFFFF),
-                1.0f to Color(0xFFCBD5E1),
+                0.0f to bodyPalette.edgeColor,
+                0.22f to bodyPalette.highlightColor,
+                0.50f to bodyPalette.centerColor,
+                0.78f to bodyPalette.highlightColor,
+                1.0f to bodyPalette.edgeColor,
             ),
             startX = bodyLeft,
             endX = bodyRight,
@@ -709,16 +802,23 @@ private fun Focus3IpcCarGraphic(
             size = Size(bodyWidth, bodyHeight),
             cornerRadius = CornerRadius(bodyWidth * 0.42f, bodyWidth * 0.36f),
         )
+        drawRoundRect(
+            color = bodyPalette.bodyOutlineColor,
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = CornerRadius(bodyWidth * 0.42f, bodyWidth * 0.36f),
+            style = Stroke(width = 1.5f),
+        )
 
         // Subtle hood lines
         drawLine(
-            color = Color(0xFF94A3B8).copy(alpha = 0.45f),
+            color = bodyPalette.hoodLineColor,
             start = Offset(bodyLeft + bodyWidth * 0.22f, bodyTop + bodyHeight * 0.07f),
             end = Offset(bodyLeft + bodyWidth * 0.27f, bodyTop + bodyHeight * 0.25f),
             strokeWidth = 2f,
         )
         drawLine(
-            color = Color(0xFF94A3B8).copy(alpha = 0.45f),
+            color = bodyPalette.hoodLineColor,
             start = Offset(bodyRight - bodyWidth * 0.22f, bodyTop + bodyHeight * 0.07f),
             end = Offset(bodyRight - bodyWidth * 0.27f, bodyTop + bodyHeight * 0.25f),
             strokeWidth = 2f,
@@ -746,13 +846,13 @@ private fun Focus3IpcCarGraphic(
 
         // Roof panel highlight
         drawRoundRect(
-            color = Color(0xFFFFFFFF),
+            color = bodyPalette.roofColor,
             topLeft = Offset(bodyLeft + bodyWidth * 0.21f, bodyTop + bodyHeight * 0.42f),
             size = Size(bodyWidth * 0.58f, bodyHeight * 0.30f),
             cornerRadius = CornerRadius(12f, 12f),
         )
         drawRoundRect(
-            color = Color(0xFFCBD5E1).copy(alpha = 0.6f),
+            color = bodyPalette.roofBorderColor,
             topLeft = Offset(bodyLeft + bodyWidth * 0.21f, bodyTop + bodyHeight * 0.42f),
             size = Size(bodyWidth * 0.58f, bodyHeight * 0.30f),
             cornerRadius = CornerRadius(12f, 12f),
@@ -871,6 +971,102 @@ private fun DrawScope.drawWheelMarker(
             style = Stroke(width = 1.5f),
         )
     }
+}
+
+private data class CarBodyPalette(
+    val edgeColor: Color,
+    val highlightColor: Color,
+    val centerColor: Color,
+    val mirrorColor: Color,
+    val hoodLineColor: Color,
+    val roofColor: Color,
+    val roofBorderColor: Color,
+    val bodyOutlineColor: Color,
+)
+
+private fun DashboardBackgroundStyle.backgroundBrush(): Brush = when (this) {
+    DashboardBackgroundStyle.IPC_BLUE -> Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to IpcBlack,
+            0.42f to IpcBlack,
+            0.78f to IpcDeepBlue,
+            1.00f to IpcGlowBlue.copy(alpha = 0.78f),
+        ),
+    )
+    DashboardBackgroundStyle.PURE_BLACK -> Brush.verticalGradient(
+        colors = listOf(IpcBlack, IpcBlack),
+    )
+    DashboardBackgroundStyle.CARBON_GRAPHITE -> Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to IpcBlack,
+            0.45f to Color(0xFF0A0F1A),
+            0.80f to Color(0xFF111827),
+            1.00f to Color(0xFF1E293B).copy(alpha = 0.85f),
+        ),
+    )
+    DashboardBackgroundStyle.RED_GLOW -> Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to IpcBlack,
+            0.42f to IpcBlack,
+            0.78f to Color(0xFF2A060A),
+            1.00f to Color(0xFF7F1D1D).copy(alpha = 0.80f),
+        ),
+    )
+    DashboardBackgroundStyle.EMERALD_GLOW -> Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to IpcBlack,
+            0.42f to IpcBlack,
+            0.78f to Color(0xFF022C22),
+            1.00f to Color(0xFF065F46).copy(alpha = 0.80f),
+        ),
+    )
+}
+
+private fun DashboardBackgroundStyle.auraColor(): Color? = when (this) {
+    DashboardBackgroundStyle.IPC_BLUE -> IpcBrightCyan.copy(alpha = 0.22f)
+    DashboardBackgroundStyle.PURE_BLACK -> null
+    DashboardBackgroundStyle.CARBON_GRAPHITE -> Color(0xFF94A3B8).copy(alpha = 0.16f)
+    DashboardBackgroundStyle.RED_GLOW -> Color(0xFFEF4444).copy(alpha = 0.22f)
+    DashboardBackgroundStyle.EMERALD_GLOW -> Color(0xFF10B981).copy(alpha = 0.20f)
+}
+
+private fun CarSilhouetteColor.bodyPalette(): CarBodyPalette {
+    if (this == CarSilhouetteColor.FROZEN_WHITE) {
+        return CarBodyPalette(
+            edgeColor = Color(0xFFCBD5E1),
+            highlightColor = Color(0xFFFFFFFF),
+            centerColor = Color(0xFFF8FAFC),
+            mirrorColor = Color(0xFFE2E8F0),
+            hoodLineColor = Color(0xFF94A3B8).copy(alpha = 0.45f),
+            roofColor = Color(0xFFFFFFFF),
+            roofBorderColor = Color(0xFFCBD5E1).copy(alpha = 0.6f),
+            bodyOutlineColor = Color(0xFFE2E8F0).copy(alpha = 0.35f),
+        )
+    }
+    val base = Color(swatchHex)
+    val isDark = base.luminance() < 0.22f
+    return CarBodyPalette(
+        edgeColor = lerp(base, Color.Black, 0.30f),
+        highlightColor = lerp(base, Color.White, 0.22f),
+        centerColor = base,
+        mirrorColor = lerp(base, Color.Black, 0.12f),
+        hoodLineColor = if (isDark) {
+            lerp(base, Color.White, 0.32f).copy(alpha = 0.45f)
+        } else {
+            lerp(base, Color.Black, 0.35f).copy(alpha = 0.45f)
+        },
+        roofColor = lerp(base, Color.White, 0.14f),
+        roofBorderColor = if (isDark) {
+            lerp(base, Color.White, 0.22f).copy(alpha = 0.50f)
+        } else {
+            lerp(base, Color.Black, 0.25f).copy(alpha = 0.60f)
+        },
+        bodyOutlineColor = if (isDark) {
+            Color(0xFF64748B).copy(alpha = 0.75f)
+        } else {
+            lerp(base, Color.White, 0.25f).copy(alpha = 0.35f)
+        },
+    )
 }
 
 private fun formatPressure(value: Double?, unit: PressureUnit): String {
