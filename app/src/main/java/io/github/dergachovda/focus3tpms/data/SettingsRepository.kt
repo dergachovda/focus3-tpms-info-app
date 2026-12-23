@@ -105,6 +105,16 @@ class SharedPreferencesSettingsRepository(
             defaults.maskMacOnExport,
         )
 
+        val checkUpdatesOnLaunch = prefs.getBoolean(
+            KEY_CHECK_UPDATES_ON_LAUNCH,
+            defaults.checkUpdatesOnLaunch,
+        )
+
+        val includePreReleases = prefs.getBoolean(
+            KEY_INCLUDE_PRE_RELEASES,
+            defaults.includePreReleases,
+        )
+
         return TpmsSettings(
             unit = unit,
             pressureTextSize = pressureTextSize,
@@ -121,6 +131,8 @@ class SharedPreferencesSettingsRepository(
             debugLoggingEnabled = debugLoggingEnabled,
             logRetentionDays = logRetentionDays,
             maskMacOnExport = maskMacOnExport,
+            checkUpdatesOnLaunch = checkUpdatesOnLaunch,
+            includePreReleases = includePreReleases,
         )
     }
 
@@ -143,6 +155,8 @@ class SharedPreferencesSettingsRepository(
             .putBoolean(KEY_DEBUG_LOGGING_ENABLED, settings.debugLoggingEnabled)
             .putInt(KEY_LOG_RETENTION_DAYS, settings.logRetentionDays)
             .putBoolean(KEY_MASK_MAC_ON_EXPORT, settings.maskMacOnExport)
+            .putBoolean(KEY_CHECK_UPDATES_ON_LAUNCH, settings.checkUpdatesOnLaunch)
+            .putBoolean(KEY_INCLUDE_PRE_RELEASES, settings.includePreReleases)
             .apply()
     }
 
@@ -175,5 +189,7 @@ class SharedPreferencesSettingsRepository(
         private const val KEY_DEBUG_LOGGING_ENABLED = "debug_logging_enabled"
         private const val KEY_LOG_RETENTION_DAYS = "log_retention_days"
         private const val KEY_MASK_MAC_ON_EXPORT = "mask_mac_on_export"
+        private const val KEY_CHECK_UPDATES_ON_LAUNCH = "check_updates_on_launch"
+        private const val KEY_INCLUDE_PRE_RELEASES = "include_pre_releases"
     }
 }
