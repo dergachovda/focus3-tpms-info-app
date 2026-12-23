@@ -31,17 +31,16 @@ Keep documentation cleanly separated by layer—do not duplicate content across 
 
 | Branch | Purpose | Merges From | Merge Strategy | Tags |
 |--------|---------|-------------|----------------|------|
-| `main` | Stable releases only | `release-v<major>` | Merge commit (`--no-ff`) | `vX.Y.Z` (F-Droid tracked) |
-| `develop` | Default working / integration branch | `feature/*`, `release-v<major>` | Squash (`feature/*`), `--no-ff` (`release-v<major>`) | `vX.Y.ZdevN`, `vX.Y.ZrcN` |
+| `main` | Stable releases only | `develop`, `hotfix/*` | Merge commit (`--no-ff` from `develop`), squash (`hotfix/*`) | `vX.Y.Z` (F-Droid tracked) |
+| `develop` | Default working / integration branch | `feature/*`, `main` | Squash (`feature/*`), `--no-ff` (`main` after hotfixes) | `vX.Y.ZdevN`, `vX.Y.ZrcN` |
 | `feature/*` | Features and bug fixes | Branched from `develop` | Squash-merged into `develop` | — |
-| `release-v<major>` | Stable major release & maintenance line (e.g., `release-v0`; created only for stable releases, not dev/rc) | `develop`, `hotfix/*` | `--no-ff` (`develop`), squash (`hotfix/*`) | — *(promoted to `main` for `vX.Y.Z`)* |
-| `hotfix/*` | Urgent fixes for an active release line | Branched from `release-v<major>` | Squash into `release-v<major>`, then `--no-ff` to `main` and `develop` | `vX.Y.Z` (on `main`) |
+| `hotfix/*` | Urgent fixes for an active stable release | Branched from `main` | Squash into `main`, then `--no-ff` `main` into `develop` | `vX.Y.Z` (on `main`) |
 
 ### Versioning & CI Automation
 
 - **Version parity:** `versionName` in `app/build.gradle.kts` must match the tag without the leading `v` (`X.Y.Z`, `X.Y.ZdevN`, or `X.Y.ZrcN`).
 - **Monotonic release metadata:** Strictly increment `versionCode` on every release/pre-release and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars). *(Historical pre-convention tag `v0.1.0-beta.1` remains as-is in Git history.)*
-- **CI (`.github/workflows/ci.yml`):** Runs `./gradlew testDebugUnitTest assembleDebug --no-daemon` on pushes and PRs targeting `main`, `develop`, and `release-v*`.
+- **CI (`.github/workflows/ci.yml`):** Runs `./gradlew testDebugUnitTest assembleDebug --no-daemon` on pushes and PRs targeting `main` and `develop`.
 - **Releases (`.github/workflows/release.yml`):** Triggers on `v*` tags (or manual `workflow_dispatch`), fails fast if the tag's release already exists (immutable-release safe), validates tag format, `versionName` parity, and Fastlane changelog length (`<= 500` chars), builds debug & release APKs (aligning and signing `focus3-tpms-<tag>-release.apk` via Android SDK `zipalign`/`apksigner` when all four optional GitHub Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` are set, otherwise publishing `focus3-tpms-<tag>-release-unsigned.apk`), generates `SHA256SUMS.txt`, backs up `dist/*` as a 30-day workflow artifact, and publishes the GitHub Release via `gh release create` with Fastlane changelog + auto-generated notes (`--prerelease --latest=false` for `devN`/`rcN`, `--latest` for `vX.Y.Z`).
 
 ### Standard Workflows (Runbooks)
@@ -65,7 +64,7 @@ Follow these exact steps when asked to create a feature, release, or hotfix. Alw
       ```
 
 2. **Dev / RC Pre-Release (`vX.Y.ZdevN` or `vX.Y.ZrcN` on `develop`)**
-   *(Tagged directly on `develop`; do not create a `release-v<major>` branch for dev or RC pre-releases.)*
+   *(Tagged directly on `develop`.)*
    1. Confirm you are on `develop` with intended changes ready.
    2. Bump `versionCode` (+1, strictly increasing) and set `versionName = "X.Y.ZdevN"` (or `"X.Y.ZrcN"`) in `app/build.gradle.kts`.
    3. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars) and update `**Status:**` in `SPEC.md` if appropriate.
@@ -80,34 +79,29 @@ Follow these exact steps when asked to create a feature, release, or hotfix. Alw
       ```
       *(Replace `devN` with `rcN` for release candidates. Triggers `.github/workflows/release.yml` as a GitHub Pre-release.)*
 
-3. **Stable Release (`vX.Y.Z` via `release-v<major>` -> `main`)**
-   1. Create `release-v<major>` from `develop` if missing, or merge `develop` into `release-v<major>`:
-      ```text
-      git checkout -b release-v<major> develop
-      # or if release-v<major> already exists:
-      git checkout release-v<major>
-      git merge --no-ff develop
-      ```
-   2. On `release-v<major>`, bump `versionCode` (+1), set `versionName = "X.Y.Z"` in `app/build.gradle.kts`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars), and update `**Status:**` in `SPEC.md`.
+3. **Stable Release (`vX.Y.Z` via `develop` -> `main`)**
+   1. Confirm you are on `develop` with intended changes ready.
+   2. Bump `versionCode` (+1), set `versionName = "X.Y.Z"` in `app/build.gradle.kts`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars), and update `**Status:**` in `SPEC.md`.
    3. Verify `./gradlew testDebugUnitTest assembleDebug assembleRelease` and F-Droid compliance ([SPEC.md §4](SPEC.md#4-f-droid-compliance-requirements-day-1-constraints)).
    4. Ask explicit user approval to commit, promote, tag, and push.
    5. After approval:
       ```text
       git commit -m "chore(release): prepare vX.Y.Z"
+      git push origin develop
+      gh pr create --base main --head develop --title "Release vX.Y.Z" --body "Promote develop to main for vX.Y.Z."
+      # Merge the PR on GitHub using "Create a merge commit" (not squash/rebase) once CI passes, then tag main:
       git checkout main
-      git merge --no-ff release-v<major>
+      git pull origin main
       git tag -a vX.Y.Z -m "Release vX.Y.Z"
-      git checkout develop
-      git merge --no-ff release-v<major>
-      git push origin release-v<major> main develop
       git push origin vX.Y.Z
+      git checkout develop
       ```
       *(Triggers `.github/workflows/release.yml` as a full GitHub Release; F-Droid tracks `^v[0-9]+\.[0-9]+\.[0-9]+$` on `main`.)*
 
-4. **Hotfix Release (`hotfix/*` -> `release-v<major>` -> `main` + `develop`)**
-   1. Branch `hotfix/<slug>` from `release-v<major>`:
+4. **Hotfix Release (`hotfix/*` -> `main` -> `develop`)**
+   1. Branch `hotfix/<slug>` from `main`:
       ```text
-      git checkout release-v<major>
+      git checkout main
       git checkout -b hotfix/<slug>
       ```
    2. Implement the fix, bump `versionCode` (+1) and patch `versionName = "X.Y.Z"` in `app/build.gradle.kts`, and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (`<= 500` chars).
@@ -115,15 +109,13 @@ Follow these exact steps when asked to create a feature, release, or hotfix. Alw
    4. Ask explicit user approval to commit, merge, tag, and push.
    5. After approval:
       ```text
-      git checkout release-v<major>
+      git checkout main
       git merge --squash hotfix/<slug>
       git commit -m "fix(<scope>): <summary> (vX.Y.Z)"
-      git checkout main
-      git merge --no-ff release-v<major>
       git tag -a vX.Y.Z -m "Release vX.Y.Z"
       git checkout develop
-      git merge --no-ff release-v<major>
+      git merge --no-ff main
       git branch -d hotfix/<slug>
-      git push origin release-v<major> main develop
+      git push origin main develop
       git push origin vX.Y.Z
       ```

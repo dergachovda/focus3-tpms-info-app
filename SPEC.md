@@ -2,7 +2,7 @@
 
 **Repository:** `focus3-tpms-info-app`
 **Target Distribution:** F-Droid (100% Free & Open Source)
-**Status:** `v1.0.0rc2` release candidate prepared on `develop` — in-car polish & UX fixes (ADRs 0015, 0017, 0018, 0023–0025), centralized `application.properties` config & CI release signing configured
+**Status:** `v1.0.0` stable release prepared on `develop` — ready for promotion to `main` and F-Droid submission
 **Contributor & Release Workflows:** See [AGENTS.md](AGENTS.md) for branching, release versioning, CI/release automation, and contributor/agent guardrails.
 
 ---
@@ -143,4 +143,4 @@ To ensure smooth acceptance into the official F-Droid repository (`fdroid/fdroid
 
 ## 7. Architecture Decision Records
 
-Accepted architecture, product, and workflow decisions (`ADR-0001`–`ADR-0014`) are recorded in [`docs/adr/index.md`](docs/adr/index.md). Active contributor guardrails, Git branching, release versioning, and runbooks live in [`AGENTS.md`](AGENTS.md).
+Accepted architecture, product, and workflow decisions (`ADR-0001`–`ADR-0025`) are recorded in [`docs/adr/index.md`](docs/adr/index.md). Active contributor guardrails, Git branching, release versioning, and runbooks live in [`AGENTS.md`](AGENTS.md).
