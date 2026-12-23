@@ -71,6 +71,7 @@ import io.github.dergachovda.focus3tpms.ui.components.CarTpmsDashboard
 import io.github.dergachovda.focus3tpms.ui.screens.AdapterScreen
 import io.github.dergachovda.focus3tpms.ui.screens.ObdLogScreen
 import io.github.dergachovda.focus3tpms.ui.screens.SettingsScreen
+import io.github.dergachovda.focus3tpms.update.AppUpdaterProvider
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -95,8 +96,8 @@ fun Focus3TpmsApp(
 
     LaunchedEffect(Unit) {
         tryAutoConnectOnLaunch(context, viewModel)
+        viewModel.checkForUpdatesOnLaunchIfEnabled()
     }
-
     LaunchedEffect(drawerState) {
         var wasOpen = false
         snapshotFlow { drawerState.currentValue }
@@ -118,11 +119,13 @@ fun Focus3TpmsApp(
                 }
             }
     }
-
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+                Lifecycle.Event.ON_START -> {
+                    viewModel.onAppForegrounded()
+                    viewModel.refreshInstallPermissionState()
+                }
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
                 else -> Unit
             }
@@ -289,6 +292,8 @@ fun Focus3TpmsApp(
                         settings = state.settings,
                         isConnected = state.connectionStatus == ConnectionStatus.CONNECTED,
                         logStoreStats = state.logStoreStats,
+                        updateSupported = state.updateSupported,
+                        updateState = state.updateState,
                         exitRequestCount = settingsExitRequestCount,
                         onApplySettings = viewModel::applySettings,
                         onSaveAndExit = { updated ->
@@ -298,6 +303,11 @@ fun Focus3TpmsApp(
                         onCancelAndExit = { navigateBack() },
                         onClearStoredLogs = viewModel::clearStoredLogs,
                         onExportLogsZip = viewModel::exportLogsZip,
+                        onCheckForUpdates = viewModel::checkForUpdates,
+                        onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
+                        onInstallReadyUpdate = viewModel::installReadyUpdate,
+                        onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
+                        onOpenUpdateInBrowser = viewModel::openUpdateInBrowser,
                         modifier = Modifier.padding(innerPadding),
                     )
                     AppTab.DASHBOARD -> Unit
@@ -330,6 +340,7 @@ private fun rememberTpmsViewModelFactory(): ViewModelProvider.Factory {
                         sdkInt = Build.VERSION.SDK_INT,
                         deviceModel = AppTelemetryInfo.formatDeviceModel(Build.MANUFACTURER, Build.MODEL),
                     ),
+                    appUpdater = AppUpdaterProvider.create(context),
                 ) as T
             }
         }

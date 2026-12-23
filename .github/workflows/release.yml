@@ -108,7 +108,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests and build APKs
-        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
+        run: ./gradlew testGithubDebugUnitTest testFdroidDebugUnitTest assembleGithubDebug assembleGithubRelease assembleFdroidRelease --no-daemon
 
       - name: Prepare and optionally sign APK artifacts
         id: artifacts
@@ -124,8 +124,8 @@ jobs:
           rm -rf dist
           mkdir -p dist
 
-          DEBUG_SRC="app/build/outputs/apk/debug/app-debug.apk"
-          RELEASE_UNSIGNED_SRC="app/build/outputs/apk/release/app-release-unsigned.apk"
+          DEBUG_SRC="app/build/outputs/apk/github/debug/app-github-debug.apk"
+          RELEASE_UNSIGNED_SRC="app/build/outputs/apk/github/release/app-github-release-unsigned.apk"
           DEBUG_OUT="dist/focus3-tpms-${TAG}-debug.apk"
 
           cp "${DEBUG_SRC}" "${DEBUG_OUT}"

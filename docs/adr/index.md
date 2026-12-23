@@ -24,6 +24,7 @@ Index of architectural decisions recorded for this project.
 | 0018 | accepted | Clean App Exit Action and Guaranteed OBD Disconnect on Close | none | [0018-app-exit.md](0018-app-exit.md) |
 | 0019 | accepted | Configurable dashboard background themes | none | [0019-dashboard-background-config.md](0019-dashboard-background-config.md) |
 | 0020 | accepted | Configurable Focus 3 car silhouette colors | none | [0020-car-color-config.md](0020-car-color-config.md) |
+| 0022 | accepted | Opt-in GitHub Releases self-updater with F-Droid flavor isolation | none | [0022-optional-self-update.md](0022-optional-self-update.md) |
 | 0023 | accepted | Disable Swipe-to-Open Navigation Drawer (Icon Only) | none | [0023-disable-menu-swipe-gesture.md](0023-disable-menu-swipe-gesture.md) |
 | 0024 | accepted | Clean Echoed ATZ Banner and Tune Transient CAN Retry Backoff | none | [0024-elm327-banner-cleanup-and-retry-backoff.md](0024-elm327-banner-cleanup-and-retry-backoff.md) |
 | 0025 | accepted | Deduplicate Disconnect Errors, Normalize Device Model Telemetry, and Log App Lifecycle | none | [0025-diagnostic-log-dedup-device-and-lifecycle.md](0025-diagnostic-log-dedup-device-and-lifecycle.md) |

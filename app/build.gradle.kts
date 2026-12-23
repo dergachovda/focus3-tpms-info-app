@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.dergachovda.focus3tpms"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.1.0dev2"
+        versionCode = 10
+        versionName = "1.1.1dev2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -24,6 +24,18 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
+        }
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "true")
+        }
     }
 
     buildTypes {
