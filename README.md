@@ -2,15 +2,19 @@
 
 A lightweight, 100% Free & Open Source (FOSS) Android app for reading and displaying real-time per-wheel tire pressure (TPMS) on a **Ford Focus 3** via an ELM327-compatible OBD-II adapter (such as the Vgate vLinker FD+).
 
-Built with Kotlin, Jetpack Compose, and Material 3, targeting distribution on **F-Droid**.
+Built with Kotlin, Jetpack Compose, and Material 3, targeting distribution on **F-Droid**. Download APKs from [GitHub Releases](https://github.com/dergachovda/focus3-tpms-info-app/releases).
 
-## Features (Planned & In Progress)
+## Screenshot
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.jpg" width="300" alt="Focus 3 TPMS live 4-wheel dashboard screenshot" />
+
+## Features
 
 - Real-time 4-wheel tire pressure display (`LF`, `RF`, `RR`, `LR`)
 - Adaptive layout for both **phone portrait** and **Android car head-unit landscape**
-- Bluetooth Classic (SPP/RFCOMM) OBD-II adapter support
+- Bluetooth Classic (SPP/RFCOMM) OBD-II adapter support with CAN retry resilience, disconnect detection, and opt-in auto-reconnect
 - Built-in `MockObdTransport` simulator for offline development and testing without a car
-- Configurable units (`BAR` / `PSI`), pressure warning thresholds, and raw OBD debug log
+- Configurable units (`BAR` / `PSI` / `kPa`), polling presets (`3s–30s`), pressure warning thresholds, and rotating local diagnostic logs with ZIP export
 - 100% FOSS: zero proprietary SDKs, no Google Play Services, no trackers or analytics
 
 ## Verified Ford Focus 3 TPMS PIDs
@@ -26,6 +30,7 @@ Verified against Torque Pro configuration in [`docs/torque-pro-focus3-tpms.csv`]
 - **Formulas:**
   - `BAR = ((A * 256) + B + 22) / 300`
   - `PSI = ((A * 256) + B + 22) * 0.145 / 3`
+  - `kPa = ((A * 256) + B + 22) / 3`
 
 ## Building from Source
 
