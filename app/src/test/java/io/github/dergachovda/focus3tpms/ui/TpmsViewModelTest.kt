@@ -812,4 +812,56 @@ class TpmsViewModelTest {
             assertTrue("Expected strictly increasing FIFO ids: ${prev.id} -> ${next.id}", next.id > prev.id)
         }
     }
+
+    @Test
+    fun `startSession strips echoed ATZ from statusMessage and CONNECTED banner log`() = runTest(testDispatcher) {
+        val transport = object : ObdTransport {
+            override val name: String = "vLinker FD+"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String =
+                when (command) {
+                    "ATZ" -> "ATZ   ELM327 v1.5"
+                    "222813" -> "6228130278"
+                    "222814" -> "6228140273"
+                    "222815" -> "62281502A0"
+                    "222816" -> "6228160282"
+                    else -> "OK"
+                }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val viewModel = TpmsViewModel(
+            ioDispatcher = testDispatcher,
+            clock = { 10_000L },
+        )
+
+        try {
+            viewModel.startSession(transport = transport, isMock = false)
+            advanceTimeBy(200L)
+            runCurrent()
+
+            val state = viewModel.uiState.value
+            assertEquals(ConnectionStatus.CONNECTED, state.connectionStatus)
+            assertEquals("Connected • ELM327 v1.5", state.statusMessage)
+            assertTrue(
+                state.logs.any {
+                    it.direction == ObdLogEntry.Direction.INFO &&
+                        it.payload == "State: CONNECTING -> CONNECTED | adapter=vLinker FD+ banner=\"ELM327 v1.5\""
+                },
+            )
+        } finally {
+            viewModel.disconnect()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+    }
 }

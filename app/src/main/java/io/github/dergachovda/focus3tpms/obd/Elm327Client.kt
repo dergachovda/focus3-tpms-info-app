@@ -27,13 +27,13 @@ class Elm327Client(
     suspend fun initialize(): String {
         hasCompletedFirstObdQuery = false
         log(ObdLogEntry.Direction.INFO, "Initializing ${transport.name} (header $obdHeader)")
-        val adapterId = sendLogged("ATZ", timeoutMillis = RESET_TIMEOUT_MILLIS)
+        val rawAdapterId = sendLogged("ATZ", timeoutMillis = RESET_TIMEOUT_MILLIS)
         sendLogged("ATE0")
         sendLogged("ATL0")
         sendLogged("ATS0")
         sendLogged(protocolCommand)
         sendLogged("ATSH $obdHeader")
-        return adapterId
+        return cleanAdapterBanner(rawAdapterId)
     }
 
     @Throws(ObdTransportException::class)
@@ -126,10 +126,29 @@ class Elm327Client(
 
     companion object {
         const val DEFAULT_PROTOCOL_COMMAND: String = "ATSP0"
+        const val DEFAULT_ADAPTER_BANNER: String = "ELM327"
         const val RESET_TIMEOUT_MILLIS: Long = 5_000L
         const val FIRST_OBD_COMMAND_TIMEOUT_MILLIS: Long = 5_000L
         const val DEFAULT_INTER_COMMAND_DELAY_MILLIS: Long = 25L
-        const val DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS: Long = 60L
+        const val DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS: Long = 150L
         const val DEFAULT_MAX_TRANSIENT_RETRIES: Int = 1
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val ECHOED_ATZ_REGEX = Regex("^ATZ(?:\\s+|$)", RegexOption.IGNORE_CASE)
+
+        /**
+         * Normalizes raw `ATZ` responses by replacing control characters, collapsing whitespace,
+         * and stripping an optional echoed `ATZ` prefix before `ATE0` takes effect.
+         */
+        fun cleanAdapterBanner(raw: String): String {
+            val normalized = raw
+                .map { ch -> if (ch.isISOControl()) ' ' else ch }
+                .joinToString("")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+                .replaceFirst(ECHOED_ATZ_REGEX, "")
+                .trim()
+            return normalized.ifEmpty { DEFAULT_ADAPTER_BANNER }
+        }
     }
 }

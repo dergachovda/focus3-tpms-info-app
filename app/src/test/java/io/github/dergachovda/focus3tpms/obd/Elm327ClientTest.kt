@@ -7,6 +7,7 @@ import io.github.dergachovda.focus3tpms.obd.Focus3TpmsConfig.Wheel
 import io.github.dergachovda.focus3tpms.transport.MockObdTransport
 import io.github.dergachovda.focus3tpms.transport.ObdDisconnectedException
 import io.github.dergachovda.focus3tpms.transport.ObdTransport
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -230,5 +231,91 @@ class Elm327ClientTest {
         assertEquals("222814" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[1])
         assertEquals("222815" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[2])
         assertEquals("222816" to ObdTransport.DEFAULT_TIMEOUT_MILLIS, obdTimeouts[3])
+    }
+
+    @Test
+    fun `cleanAdapterBanner strips echoed ATZ, collapses control chars, and falls back when empty`() {
+        assertEquals("ELM327 v1.5", Elm327Client.cleanAdapterBanner("ATZ   ELM327 v1.5"))
+        assertEquals("ELM327 v2.1", Elm327Client.cleanAdapterBanner("\u0000atz\r\r\n  ELM327  v2.1\r\n"))
+        assertEquals("ELM327 v1.5 (Mock Focus 3)", Elm327Client.cleanAdapterBanner("ELM327 v1.5 (Mock Focus 3)"))
+        assertEquals(Elm327Client.DEFAULT_ADAPTER_BANNER, Elm327Client.cleanAdapterBanner(""))
+        assertEquals(Elm327Client.DEFAULT_ADAPTER_BANNER, Elm327Client.cleanAdapterBanner("  \r\n\t "))
+        assertEquals(Elm327Client.DEFAULT_ADAPTER_BANNER, Elm327Client.cleanAdapterBanner("ATZ"))
+        assertEquals("ATZILLA v1.0", Elm327Client.cleanAdapterBanner("ATZILLA v1.0"))
+    }
+
+    @Test
+    fun `initialize returns cleaned adapter banner while preserving raw ATZ RX log`() = runTest {
+        val rawAtz = "ATZ\r\rELM327 v1.5"
+        val transport = object : ObdTransport {
+            override val name: String = "Echoing ELM"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String =
+                if (command == "ATZ") rawAtz else "OK"
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+        val logs = mutableListOf<ObdLogEntry>()
+        val client = Elm327Client(
+            transport = transport,
+            clock = { 1_000L },
+            onLog = { logs += it },
+        )
+
+        transport.connect()
+        val banner = client.initialize()
+
+        assertEquals("ELM327 v1.5", banner)
+        assertTrue(logs.any { it.direction == ObdLogEntry.Direction.RX && it.payload == rawAtz })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `default transient retry backoff waits 150ms before retrying once`() = runTest {
+        var attempts = 0
+        val attemptTimes = mutableListOf<Long>()
+        val transport = object : ObdTransport {
+            override val name: String = "Retry Timing Spy"
+            override var isConnected: Boolean = false
+                private set
+
+            override suspend fun connect() {
+                isConnected = true
+            }
+
+            override suspend fun sendCommand(command: String, timeoutMillis: Long): String =
+                when (command) {
+                    "ATZ" -> "ELM327 v1.5"
+                    "222813" -> {
+                        attempts++
+                        attemptTimes += testScheduler.currentTime
+                        if (attempts == 1) "CAN ERROR" else "6228130278"
+                    }
+                    else -> "OK"
+                }
+
+            override suspend fun disconnect() {
+                isConnected = false
+            }
+        }
+
+        val client = Elm327Client(transport = transport, interCommandDelayMillis = 0L)
+        transport.connect()
+        client.initialize()
+        val reading = client.readWheel(Wheel.FRONT_LEFT)
+
+        assertEquals(150L, Elm327Client.DEFAULT_TRANSIENT_RETRY_DELAY_MILLIS)
+        assertEquals(1, Elm327Client.DEFAULT_MAX_TRANSIENT_RETRIES)
+        assertTrue(reading.isAvailable)
+        assertEquals(2, attempts)
+        assertEquals(150L, attemptTimes[1] - attemptTimes[0])
     }
 }

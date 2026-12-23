@@ -358,8 +358,7 @@ class TpmsViewModel(
                 )
                 val adapterBanner = client.initialize()
                 onConnected?.invoke()
-                val cleanBanner = adapterBanner.replace('\r', ' ').replace('\n', ' ').trim()
-                logInfo("State: CONNECTING -> CONNECTED | adapter=${transport.name} banner=\"$cleanBanner\"")
+                logInfo("State: CONNECTING -> CONNECTED | adapter=${transport.name} banner=\"$adapterBanner\"")
                 _uiState.update {
                     it.copy(
                         connectionStatus = ConnectionStatus.CONNECTED,

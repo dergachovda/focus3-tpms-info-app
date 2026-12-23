@@ -18,3 +18,4 @@ Index of architectural decisions recorded for this project.
 | 0012 | accepted | Transient CAN Error Retry, Command Pacing, and Wheel Reading Hold | none | [0012-transient-can-error-resilience.md](0012-transient-can-error-resilience.md) |
 | 0013 | accepted | Adapter Power-Loss Detection, Disconnect Propagation, and Read Timeouts | none | [0013-adapter-disconnect-detection.md](0013-adapter-disconnect-detection.md) |
 | 0014 | accepted | App Telemetry Logging, Lifecycle State Transitions, and Chronological Log Ordering | none | [0014-app-telemetry-ordered-logging.md](0014-app-telemetry-ordered-logging.md) |
+| 0024 | accepted | Clean Echoed ATZ Banner and Tune Transient CAN Retry Backoff | none | [0024-elm327-banner-cleanup-and-retry-backoff.md](0024-elm327-banner-cleanup-and-retry-backoff.md) |
